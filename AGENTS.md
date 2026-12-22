@@ -1,17 +1,8 @@
-# AGENTS.md (Project Guidance)
-
-The role of this file is to describe common mistakes and confusion points that agents might encounter as they work in this project. If you ever encounter something in the project that surprises you please alert the developer working with you and indicate this is the case in the AgentMD file to help prevent future agents from having the same issue.
+# LanraragiDesk
 
 ## Project
 
 Native macOS desktop client for LANraragi (manga/doujinshi server), with a deduplication workbench. Apple Silicon-first, macOS 14+.
-
-## Known servers and paths
-
-- Unraid server:
-  - Host: `192.168.2.4`
-  - User: `root`
-  - Auth: SSH keys (no interactive password expected)
 
 ## Build
 
@@ -36,7 +27,7 @@ After code changes, verify with a CLI build and report which files were changed 
 
 When building a version for local testing, replace the installed app in `/Applications/LanraragiDesk.app` with the freshly built app bundle. Do this whenever there is a code change to test.
 
-## Agent gotchas (observed)
+## Gotchas
 
 - Git worktrees share the repository's remote-tracking refs. Do not run `git fetch` concurrently from multiple issue worktrees; serialize fetches to avoid `cannot lock ref ... expected ...` races.
 - Regenerate the Xcode project before macOS tests whenever source/test files were added or removed, even if `project.yml` itself did not change. A stale generated project can omit newly merged files and produce misleading missing-type compile errors.
