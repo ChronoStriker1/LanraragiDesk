@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class ActivityStoreTests: XCTestCase {
     func testFlushPersistsNewestSnapshot() async throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
         defer { fixture.remove() }
         let store = ActivityStore(fileURL: fixture.fileURL, debounceDelay: .seconds(60))
         let first = ActivityEvent(kind: .info, title: "First")
@@ -15,11 +15,11 @@ final class ActivityStoreTests: XCTestCase {
         store.add(second)
         await store.flush()
 
-        XCTAssertEqual(try fixture.readEvents(), [second, first])
+        XCTAssertEqual(try fixture.read(), [second, first])
     }
 
     func testClearDurablyPersistsEmptyLog() async throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
         defer { fixture.remove() }
         let store = ActivityStore(fileURL: fixture.fileURL, debounceDelay: .seconds(60))
 
@@ -27,11 +27,11 @@ final class ActivityStoreTests: XCTestCase {
         await store.clear()
 
         XCTAssertTrue(store.events.isEmpty)
-        XCTAssertEqual(try fixture.readEvents(), [])
+        XCTAssertEqual(try fixture.read(), [])
     }
 
     func testTerminationFlushPersistsWithoutWaitingForDebounce() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
         defer { fixture.remove() }
         let store = ActivityStore(fileURL: fixture.fileURL, debounceDelay: .seconds(60))
         let event = ActivityEvent(kind: .warning, title: "Before quit")
@@ -39,11 +39,11 @@ final class ActivityStoreTests: XCTestCase {
         store.add(event)
         store.flushForTermination()
 
-        XCTAssertEqual(try fixture.readEvents(), [event])
+        XCTAssertEqual(try fixture.read(), [event])
     }
 
     func testPersistenceCoalescesScheduledSnapshots() async throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
         defer { fixture.remove() }
         let recorder = WriteRecorder()
         let persistence = ActivityLogPersistence(
@@ -63,7 +63,7 @@ final class ActivityStoreTests: XCTestCase {
     }
 
     func testOlderAsyncRequestCannotOverwriteNewerRevision() async throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
         defer { fixture.remove() }
         let recorder = WriteRecorder()
         let persistence = ActivityLogPersistence(
@@ -110,26 +110,5 @@ private final class WriteRecorder: @unchecked Sendable {
     func events() throws -> [ActivityEvent] {
         let data = lock.withLock { writes.last }
         return try JSONDecoder().decode([ActivityEvent].self, from: XCTUnwrap(data))
-    }
-}
-
-private struct Fixture {
-    let directoryURL: URL
-    let fileURL: URL
-
-    init() throws {
-        directoryURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ActivityStoreTests-\(UUID().uuidString)", isDirectory: true)
-        fileURL = directoryURL.appendingPathComponent("activity.json")
-        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-    }
-
-    func readEvents() throws -> [ActivityEvent] {
-        let data = try Data(contentsOf: fileURL)
-        return try JSONDecoder().decode([ActivityEvent].self, from: data)
-    }
-
-    func remove() {
-        try? FileManager.default.removeItem(at: directoryURL)
     }
 }

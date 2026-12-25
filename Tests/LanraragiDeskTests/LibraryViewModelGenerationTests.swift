@@ -142,8 +142,6 @@ final class LibraryViewModelGenerationTests: XCTestCase {
         }
         XCTAssertTrue(refreshedLoadFinished)
 
-        // This old result would previously append stale IDs, advance `start`, and
-        // overwrite the current generation's sort capability/banner.
         await loader.succeed(
             call: 0,
             arcids: ["old-1", "old-2"],
@@ -312,35 +310,36 @@ final class LibraryViewModelGenerationTests: XCTestCase {
             try await loader.load(request: request)
         })
     }
-
-    private func makeProfile() -> Profile {
-        Profile(
-            id: UUID(uuidString: "ED43FC8F-C5B4-445F-A29B-A46D0F9B7CA7")!,
-            name: "Test",
-            baseURL: URL(string: "https://example.test")!,
-            language: "en-US"
-        )
-    }
-
-    private func eventually(
-        timeout: Duration = .seconds(1),
-        _ condition: () -> Bool
-    ) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: timeout)
-        while clock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
-        return condition()
-    }
 }
 
-private enum TestLoadError: Error, Sendable {
+func makeProfile() -> Profile {
+    Profile(
+        id: UUID(uuidString: "ED43FC8F-C5B4-445F-A29B-A46D0F9B7CA7")!,
+        name: "Test",
+        baseURL: URL(string: "https://example.test")!,
+        language: "en-US"
+    )
+}
+
+@MainActor
+func eventually(
+    timeout: Duration = .seconds(1),
+    _ condition: () -> Bool
+) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+    return condition()
+}
+
+enum TestLoadError: Error, Sendable {
     case staleFailure
 }
 
-private actor ControlledLibraryPageLoader {
+actor ControlledLibraryPageLoader {
     typealias Request = LibraryViewModel.SearchRequest
     typealias Result = LibraryViewModel.PageLoadResult
 
@@ -402,7 +401,7 @@ private actor ControlledLibraryPageLoader {
         )
     }
 
-    func fail(call: Int, error: TestLoadError) {
+    func fail(call: Int, error: any Error = TestLoadError.staleFailure) {
         pending.removeValue(forKey: call)?.continuation.resume(throwing: error)
     }
 

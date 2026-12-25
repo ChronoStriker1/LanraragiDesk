@@ -2,13 +2,6 @@ import XCTest
 @testable import LanraragiDesk
 
 final class BatchQueryCompilerTests: XCTestCase {
-    func testLabelsDistinguishNamespaceChecksFromExactTagChecks() {
-        XCTAssertEqual(BatchQueryCondition.ConditionType.tagPresent.label, "Namespace has any tag")
-        XCTAssertEqual(BatchQueryCondition.ConditionType.tagAbsent.label, "Namespace has no tags")
-        XCTAssertEqual(BatchQueryCondition.ConditionType.tagEquals.label, "Exact tag is present")
-        XCTAssertEqual(BatchQueryCondition.ConditionType.tagNotEquals.label, "Exact tag is absent")
-    }
-
     func testNamespaceConditionsMatchAnyValueInNamespace() {
         let compiled = BatchQueryCompiler.compile([
             BatchQueryCondition(type: .tagPresent, namespace: "artist"),

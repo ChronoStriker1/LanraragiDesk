@@ -60,7 +60,7 @@ final class LibraryViewModelLoadAllTests: XCTestCase {
     }
 
     func testAlreadyLoadingGenerationMakesLoadAllReturnWithoutSpinning() async {
-        let loader = ControlledLoadAllPageLoader()
+        let loader = ControlledLibraryPageLoader()
         let viewModel = makeViewModel(loader: loader)
         let profile = makeProfile()
 
@@ -79,7 +79,7 @@ final class LibraryViewModelLoadAllTests: XCTestCase {
     }
 
     func testRefreshDuringLoadAllTerminatesOldGenerationWithoutSelectingNewResults() async {
-        let loader = ControlledLoadAllPageLoader()
+        let loader = ControlledLibraryPageLoader()
         let viewModel = makeViewModel(loader: loader)
         let profile = makeProfile()
 
@@ -105,7 +105,7 @@ final class LibraryViewModelLoadAllTests: XCTestCase {
     }
 
     func testCancellationStopsLoadAllWithoutApplyingLateResponse() async {
-        let loader = ControlledLoadAllPageLoader()
+        let loader = ControlledLibraryPageLoader()
         let viewModel = makeViewModel(loader: loader)
         let profile = makeProfile()
 
@@ -150,32 +150,10 @@ final class LibraryViewModelLoadAllTests: XCTestCase {
         })
     }
 
-    private func makeViewModel(loader: ControlledLoadAllPageLoader) -> LibraryViewModel {
+    private func makeViewModel(loader: ControlledLibraryPageLoader) -> LibraryViewModel {
         LibraryViewModel(pageLoader: { _, request in
             try await loader.load(request: request)
         })
-    }
-
-    private func makeProfile() -> Profile {
-        Profile(
-            id: UUID(uuidString: "8842384B-8DE3-44B3-A524-A22A94BDDD2E")!,
-            name: "Test",
-            baseURL: URL(string: "https://example.test")!,
-            language: "en-US"
-        )
-    }
-
-    private func eventually(
-        timeout: Duration = .seconds(1),
-        _ condition: () -> Bool
-    ) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: timeout)
-        while clock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
-        return condition()
     }
 }
 
@@ -220,59 +198,5 @@ private actor ScriptedLoadAllPageLoader {
             recordsFiltered: recordsFiltered,
             recordsTotal: recordsFiltered
         ))
-    }
-}
-
-private actor ControlledLoadAllPageLoader {
-    typealias Request = LibraryViewModel.SearchRequest
-    typealias Result = LibraryViewModel.PageLoadResult
-
-    private struct PendingRequest {
-        let continuation: CheckedContinuation<Result, Error>
-    }
-
-    private struct CountWaiter {
-        let expectedCount: Int
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
-    private var requests: [Request] = []
-    private var pending: [Int: PendingRequest] = [:]
-    private var countWaiters: [CountWaiter] = []
-
-    var requestCount: Int { requests.count }
-
-    func load(request: Request) async throws -> Result {
-        let call = requests.count
-        requests.append(request)
-        resumeSatisfiedWaiters()
-        return try await withCheckedThrowingContinuation { continuation in
-            pending[call] = PendingRequest(continuation: continuation)
-        }
-    }
-
-    func waitForRequestCount(_ expectedCount: Int) async {
-        if requests.count >= expectedCount { return }
-        await withCheckedContinuation { continuation in
-            countWaiters.append(.init(expectedCount: expectedCount, continuation: continuation))
-        }
-    }
-
-    func succeed(call: Int, arcids: [String], recordsFiltered: Int) {
-        pending.removeValue(forKey: call)?.continuation.resume(
-            returning: Result(response: ArchiveSearch(
-                data: arcids.map(ArchiveIdOnly.init),
-                recordsFiltered: recordsFiltered,
-                recordsTotal: recordsFiltered
-            ))
-        )
-    }
-
-    private func resumeSatisfiedWaiters() {
-        let satisfied = countWaiters.filter { requests.count >= $0.expectedCount }
-        countWaiters.removeAll { requests.count >= $0.expectedCount }
-        for waiter in satisfied {
-            waiter.continuation.resume()
-        }
     }
 }

@@ -56,16 +56,9 @@ final class LibraryRequestTimingTests: XCTestCase {
 @MainActor
 final class LibraryRequestTimingGenerationTests: XCTestCase {
     func testStaleSuccessIsRecordedAsSupersededAndCurrentSuccessRemainsLatest() async {
-        let loader = TimingControlledLibraryPageLoader()
-        let viewModel = LibraryViewModel(pageLoader: { _, request in
-            try await loader.load(request: request)
-        })
-        let profile = Profile(
-            id: UUID(uuidString: "0D3B099D-3034-4219-8991-AD8869754A23")!,
-            name: "Test",
-            baseURL: URL(string: "https://example.test")!,
-            language: "en-US"
-        )
+        let loader = ControlledLibraryPageLoader()
+        let viewModel = makeViewModel(loader: loader)
+        let profile = makeProfile()
 
         viewModel.query = "old search"
         let oldLoad = Task { await viewModel.loadMore(profile: profile) }
@@ -75,11 +68,11 @@ final class LibraryRequestTimingGenerationTests: XCTestCase {
         viewModel.refresh(profile: profile)
         await loader.waitForRequestCount(2)
 
-        await loader.succeed(call: 0, arcids: ["stale"])
+        await loader.succeed(call: 0, arcids: ["stale"], recordsFiltered: 1)
         _ = await oldLoad.value
         XCTAssertEqual(viewModel.requestTimingHistory.entries.first?.outcome, .superseded)
 
-        await loader.succeed(call: 1, arcids: ["current"])
+        await loader.succeed(call: 1, arcids: ["current"], recordsFiltered: 1)
         let finished = await eventually {
             viewModel.arcids == ["current"] && !viewModel.isLoading
         }
@@ -89,15 +82,9 @@ final class LibraryRequestTimingGenerationTests: XCTestCase {
     }
 
     func testFailureOutcomeIsRetained() async {
-        let loader = TimingControlledLibraryPageLoader()
-        let viewModel = LibraryViewModel(pageLoader: { _, request in
-            try await loader.load(request: request)
-        })
-        let profile = Profile(
-            name: "Test",
-            baseURL: URL(string: "https://example.test")!,
-            language: "en-US"
-        )
+        let loader = ControlledLibraryPageLoader()
+        let viewModel = makeViewModel(loader: loader)
+        let profile = makeProfile()
 
         let failedLoad = Task { await viewModel.loadMore(profile: profile) }
         await loader.waitForRequestCount(1)
@@ -107,20 +94,14 @@ final class LibraryRequestTimingGenerationTests: XCTestCase {
     }
 
     func testTaskCancellationIsRecordedAsCancelled() async {
-        let loader = TimingControlledLibraryPageLoader()
-        let viewModel = LibraryViewModel(pageLoader: { _, request in
-            try await loader.load(request: request)
-        })
-        let profile = Profile(
-            name: "Test",
-            baseURL: URL(string: "https://example.test")!,
-            language: "en-US"
-        )
+        let loader = ControlledLibraryPageLoader()
+        let viewModel = makeViewModel(loader: loader)
+        let profile = makeProfile()
 
         let cancelledLoad = Task { await viewModel.loadMore(profile: profile) }
         await loader.waitForRequestCount(1)
         cancelledLoad.cancel()
-        await loader.succeed(call: 0, arcids: ["ignored"])
+        await loader.succeed(call: 0, arcids: ["ignored"], recordsFiltered: 1)
         let outcome = await cancelledLoad.value
 
         XCTAssertEqual(outcome, .cancelledOrStale)
@@ -130,19 +111,13 @@ final class LibraryRequestTimingGenerationTests: XCTestCase {
     }
 
     func testCancellationErrorIsRecordedAsCancelled() async {
-        let loader = TimingControlledLibraryPageLoader()
-        let viewModel = LibraryViewModel(pageLoader: { _, request in
-            try await loader.load(request: request)
-        })
-        let profile = Profile(
-            name: "Test",
-            baseURL: URL(string: "https://example.test")!,
-            language: "en-US"
-        )
+        let loader = ControlledLibraryPageLoader()
+        let viewModel = makeViewModel(loader: loader)
+        let profile = makeProfile()
 
         let load = Task { await viewModel.loadMore(profile: profile) }
         await loader.waitForRequestCount(1)
-        await loader.cancel(call: 0)
+        await loader.fail(call: 0, error: CancellationError())
         let outcome = await load.value
 
         XCTAssertEqual(outcome, .cancelledOrStale)
@@ -151,70 +126,9 @@ final class LibraryRequestTimingGenerationTests: XCTestCase {
         XCTAssertEqual(viewModel.requestTimingHistory.entries.map(\.outcome), [.cancelled])
     }
 
-    private func eventually(
-        timeout: Duration = .seconds(1),
-        _ condition: () -> Bool
-    ) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: timeout)
-        while clock.now < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
-        return condition()
-    }
-}
-
-private enum TimingTestError: Error, Sendable {
-    case failure
-}
-
-private actor TimingControlledLibraryPageLoader {
-    typealias Request = LibraryViewModel.SearchRequest
-    typealias Result = LibraryViewModel.PageLoadResult
-
-    private var requests: [Request] = []
-    private var pending: [Int: CheckedContinuation<Result, Error>] = [:]
-    private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
-
-    func load(request: Request) async throws -> Result {
-        let call = requests.count
-        requests.append(request)
-        resumeWaiters()
-        return try await withCheckedThrowingContinuation { continuation in
-            pending[call] = continuation
-        }
-    }
-
-    func waitForRequestCount(_ count: Int) async {
-        if requests.count >= count { return }
-        await withCheckedContinuation { continuation in
-            waiters.append((count, continuation))
-        }
-    }
-
-    func succeed(call: Int, arcids: [String]) {
-        let response = ArchiveSearch(
-            data: arcids.map(ArchiveIdOnly.init),
-            recordsFiltered: arcids.count,
-            recordsTotal: arcids.count
-        )
-        pending.removeValue(forKey: call)?.resume(
-            returning: .init(response: response)
-        )
-    }
-
-    func fail(call: Int) {
-        pending.removeValue(forKey: call)?.resume(throwing: TimingTestError.failure)
-    }
-
-    func cancel(call: Int) {
-        pending.removeValue(forKey: call)?.resume(throwing: CancellationError())
-    }
-
-    private func resumeWaiters() {
-        let ready = waiters.filter { requests.count >= $0.0 }
-        waiters.removeAll { requests.count >= $0.0 }
-        ready.forEach { $0.1.resume() }
+    private func makeViewModel(loader: ControlledLibraryPageLoader) -> LibraryViewModel {
+        LibraryViewModel(pageLoader: { _, request in
+            try await loader.load(request: request)
+        })
     }
 }

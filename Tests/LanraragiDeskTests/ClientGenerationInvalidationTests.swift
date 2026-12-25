@@ -8,7 +8,7 @@ final class ClientGenerationInvalidationTests: XCTestCase {
     func testLateCompletionAfterInvalidationWithoutReplacementIsNotCached() async throws {
         let probe = ControlledFetchProbe<ArchiveMetadata>()
         let loader = ArchiveLoader(fetchOverrides: makeArchiveOverrides(
-            metadata: { arcid in await probe.fetch(valueID: arcid) }
+            metadata: { _ in await probe.fetch() }
         ))
         let profile = makeProfile()
 
@@ -43,7 +43,7 @@ final class ClientGenerationInvalidationTests: XCTestCase {
     func testLateMetadataCompletionCannotReplaceNewGenerationCache() async throws {
         let probe = ControlledFetchProbe<ArchiveMetadata>()
         let loader = ArchiveLoader(fetchOverrides: makeArchiveOverrides(
-            metadata: { arcid in await probe.fetch(valueID: arcid) }
+            metadata: { _ in await probe.fetch() }
         ))
         let profile = makeProfile()
 
@@ -81,7 +81,7 @@ final class ClientGenerationInvalidationTests: XCTestCase {
     func testLatePageCompletionCannotReplaceNewGenerationCache() async throws {
         let probe = ControlledFetchProbe<ArchiveFilesResponse>()
         let loader = ArchiveLoader(fetchOverrides: makeArchiveOverrides(
-            archiveFiles: { arcid, _ in await probe.fetch(valueID: arcid) }
+            archiveFiles: { _, _ in await probe.fetch() }
         ))
         let profile = makeProfile()
 
@@ -121,7 +121,7 @@ final class ClientGenerationInvalidationTests: XCTestCase {
     func testLateBytesCompletionCannotReplaceNewGenerationCache() async throws {
         let probe = ControlledFetchProbe<Data>()
         let loader = ArchiveLoader(fetchOverrides: makeArchiveOverrides(
-            bytes: { url in await probe.fetch(valueID: url.absoluteString) }
+            bytes: { _ in await probe.fetch() }
         ))
         let profile = makeProfile()
         let url = URL(string: "https://example.test/page.jpg")!
@@ -153,8 +153,8 @@ final class ClientGenerationInvalidationTests: XCTestCase {
 
     func testLateThumbnailCompletionCannotReplaceNewGenerationCache() async throws {
         let probe = ControlledFetchProbe<Data>()
-        let loader = ThumbnailLoader(fetchOverride: .init(bytes: { profile, arcid in
-            await probe.fetch(valueID: "\(profile.id)/\(arcid)")
+        let loader = ThumbnailLoader(fetchOverride: .init(bytes: { _, _ in
+            await probe.fetch()
         }))
         let profile = makeProfile()
 
@@ -239,21 +239,16 @@ private actor ControlledFetchProbe<Value: Sendable> {
         let continuation: CheckedContinuation<Void, Never>
     }
 
-    private struct PendingFetch {
-        let valueID: String
-        let continuation: CheckedContinuation<Value, Never>
-    }
-
-    private var pending: [Int: PendingFetch] = [:]
+    private var pending: [Int: CheckedContinuation<Value, Never>] = [:]
     private var startedWaiters: [StartedWaiter] = []
     private(set) var callCount = 0
 
-    func fetch(valueID: String) async -> Value {
+    func fetch() async -> Value {
         callCount += 1
         let call = callCount
         resumeSatisfiedWaiters()
         return await withCheckedContinuation { continuation in
-            pending[call] = PendingFetch(valueID: valueID, continuation: continuation)
+            pending[call] = continuation
         }
     }
 
@@ -265,7 +260,7 @@ private actor ControlledFetchProbe<Value: Sendable> {
     }
 
     func complete(call: Int, with value: Value) {
-        pending.removeValue(forKey: call)?.continuation.resume(returning: value)
+        pending.removeValue(forKey: call)?.resume(returning: value)
     }
 
     private func resumeSatisfiedWaiters() {

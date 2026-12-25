@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class ProfileStoreTests: XCTestCase {
     func testMismatchedIDIsRejectedWithoutChangingProfileOrCredentials() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<Profile>(fileName: "profiles.json")
         defer { fixture.remove() }
 
         let existing = Profile(
@@ -13,7 +13,7 @@ final class ProfileStoreTests: XCTestCase {
             name: "Existing",
             baseURL: URL(string: "http://existing.example")!
         )
-        try fixture.writeProfiles([existing])
+        try fixture.write([existing])
         let credentials = FakeProfileCredentialStore()
         let store = ProfileStore(fileURL: fixture.fileURL, credentialStore: credentials)
         let replacement = Profile(
@@ -27,12 +27,12 @@ final class ProfileStoreTests: XCTestCase {
 
         XCTAssertEqual(result, .rejectedMismatchedID(existingID: existing.id))
         XCTAssertEqual(store.profiles, [existing])
-        XCTAssertEqual(try fixture.readProfiles(), [existing])
+        XCTAssertEqual(try fixture.read(), [existing])
         XCTAssertEqual(credentials.deletedProfileIDs, [])
     }
 
     func testMatchingIDUpdatesProfileWithoutDeletingCredential() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<Profile>(fileName: "profiles.json")
         defer { fixture.remove() }
 
         let profileID = UUID(uuidString: "EAEF3E9D-596B-46CB-A2CB-B10E77E9B534")!
@@ -41,7 +41,7 @@ final class ProfileStoreTests: XCTestCase {
             name: "Existing",
             baseURL: URL(string: "http://existing.example")!
         )
-        try fixture.writeProfiles([existing])
+        try fixture.write([existing])
         let credentials = FakeProfileCredentialStore()
         let store = ProfileStore(fileURL: fixture.fileURL, credentialStore: credentials)
         let updated = Profile(
@@ -55,12 +55,12 @@ final class ProfileStoreTests: XCTestCase {
 
         XCTAssertEqual(result, .updated)
         XCTAssertEqual(store.profiles, [updated])
-        XCTAssertEqual(try fixture.readProfiles(), [updated])
+        XCTAssertEqual(try fixture.read(), [updated])
         XCTAssertEqual(credentials.deletedProfileIDs, [])
     }
 
     func testEmptyStoreInsertPersistsWithoutDeletingCredential() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<Profile>(fileName: "profiles.json")
         defer { fixture.remove() }
         let credentials = FakeProfileCredentialStore()
         let store = ProfileStore(fileURL: fixture.fileURL, credentialStore: credentials)
@@ -73,12 +73,12 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertTrue(store.canUpsert(profileID: profile.id))
         XCTAssertEqual(try store.upsert(profile), .inserted)
         XCTAssertEqual(store.profiles, [profile])
-        XCTAssertEqual(try fixture.readProfiles(), [profile])
+        XCTAssertEqual(try fixture.read(), [profile])
         XCTAssertEqual(credentials.deletedProfileIDs, [])
     }
 
     func testInsertWriteFailureRollsBackInMemoryProfile() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<Profile>(fileName: "profiles.json")
         defer { fixture.remove() }
         let credentials = FakeProfileCredentialStore()
         let store = ProfileStore(fileURL: fixture.directoryURL, credentialStore: credentials)
@@ -93,17 +93,17 @@ final class ProfileStoreTests: XCTestCase {
     }
 
     func testLoadTruncationDeletesDiscardedCredentialsAfterPersisting() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<Profile>(fileName: "profiles.json")
         defer { fixture.remove() }
         let kept = Profile(name: "Kept", baseURL: URL(string: "http://kept.example")!)
         let discarded = Profile(name: "Discarded", baseURL: URL(string: "http://discarded.example")!)
-        try fixture.writeProfiles([kept, discarded])
+        try fixture.write([kept, discarded])
         let credentials = FakeProfileCredentialStore()
 
         let store = ProfileStore(fileURL: fixture.fileURL, credentialStore: credentials)
 
         XCTAssertEqual(store.profiles, [kept])
-        XCTAssertEqual(try fixture.readProfiles(), [kept])
+        XCTAssertEqual(try fixture.read(), [kept])
         XCTAssertEqual(credentials.deletedProfileIDs, [discarded.id])
     }
 }
@@ -113,32 +113,5 @@ private final class FakeProfileCredentialStore: ProfileCredentialStoring {
 
     func deleteAPIKey(for profileID: UUID) throws {
         deletedProfileIDs.append(profileID)
-    }
-}
-
-private struct Fixture {
-    let directoryURL: URL
-    let fileURL: URL
-
-    init() throws {
-        directoryURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        fileURL = directoryURL.appendingPathComponent("profiles.json")
-        try FileManager.default.createDirectory(
-            at: directoryURL,
-            withIntermediateDirectories: true
-        )
-    }
-
-    func writeProfiles(_ profiles: [Profile]) throws {
-        try JSONEncoder().encode(profiles).write(to: fileURL, options: [.atomic])
-    }
-
-    func readProfiles() throws -> [Profile] {
-        try JSONDecoder().decode([Profile].self, from: Data(contentsOf: fileURL))
-    }
-
-    func remove() {
-        try? FileManager.default.removeItem(at: directoryURL)
     }
 }

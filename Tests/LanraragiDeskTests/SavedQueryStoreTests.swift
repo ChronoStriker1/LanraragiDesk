@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class SavedQueryStoreTests: XCTestCase {
     func testMissingFileLoadsAsEmptyWithoutReportingAnError() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
 
         let store = SavedQueryStore(fileURL: fixture.fileURL)
@@ -16,7 +16,7 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testCorruptFileIsBackedUpByteForByteBeforeResetting() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         let corruptData = Data("{ definitely-not-json".utf8)
         try corruptData.write(to: fixture.fileURL)
@@ -29,7 +29,7 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testCorruptBackupDeterministicallyReplacesAnOlderBackup() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         try Data("old backup".utf8).write(to: fixture.backupURL)
         let newestCorruptData = Data("[broken newest data]".utf8)
@@ -41,7 +41,7 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testRecoveryNoticeSurvivesMutationsUntilExplicitlyDismissed() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         try Data("{ corrupt data".utf8).write(to: fixture.fileURL)
         let store = SavedQueryStore(fileURL: fixture.fileURL)
@@ -68,7 +68,7 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testFailedCorruptBackupBlocksWritesThatWouldDestroyOriginalData() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         let corruptData = Data("{ irreplaceable corrupt data".utf8)
         try corruptData.write(to: fixture.fileURL)
@@ -85,7 +85,7 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testNonMissingReadFailureIsReportedWithoutCreatingCorruptBackup() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         try FileManager.default.createDirectory(at: fixture.fileURL, withIntermediateDirectories: false)
 
@@ -98,7 +98,7 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testSaveFailureLeavesMemoryUnchangedAndReportsTheFailure() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         let store = SavedQueryStore(fileURL: fixture.fileURL)
         try FileManager.default.createDirectory(at: fixture.fileURL, withIntermediateDirectories: false)
@@ -110,10 +110,10 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testDeleteFailureLeavesMemoryUnchangedAndReportsTheFailure() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         let query = makeQuery(name: "Keep me")
-        try fixture.writeQueries([query])
+        try fixture.write([query])
         let store = SavedQueryStore(fileURL: fixture.fileURL)
         try FileManager.default.removeItem(at: fixture.fileURL)
         try FileManager.default.createDirectory(at: fixture.fileURL, withIntermediateDirectories: false)
@@ -125,18 +125,18 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 
     func testSuccessfulSaveAndDeleteUpdateMemoryAndDisk() throws {
-        let fixture = try Fixture()
+        let fixture = try JSONStoreFixture<SavedBatchQuery>(fileName: "saved-batch-queries.json")
         defer { fixture.remove() }
         let query = makeQuery(name: "Persist me")
         let store = SavedQueryStore(fileURL: fixture.fileURL)
 
         try store.save(query)
         XCTAssertEqual(store.queries, [query])
-        XCTAssertEqual(try fixture.readQueries(), [query])
+        XCTAssertEqual(try fixture.read(), [query])
 
         try store.delete(id: query.id)
         XCTAssertTrue(store.queries.isEmpty)
-        XCTAssertTrue(try fixture.readQueries().isEmpty)
+        XCTAssertTrue(try fixture.read().isEmpty)
     }
 
     private func makeQuery(name: String) -> SavedBatchQuery {
@@ -149,28 +149,30 @@ final class SavedQueryStoreTests: XCTestCase {
     }
 }
 
-private struct Fixture {
+struct JSONStoreFixture<Element: Codable> {
     let directoryURL: URL
     let fileURL: URL
     let backupURL: URL
 
-    init() throws {
+    init(fileName: String) throws {
         directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        fileURL = directoryURL.appendingPathComponent("saved-batch-queries.json")
-        backupURL = directoryURL.appendingPathComponent("saved-batch-queries.corrupt.json")
+        fileURL = directoryURL.appendingPathComponent(fileName)
+        let nsFileName = fileName as NSString
+        let backupName = "\(nsFileName.deletingPathExtension).corrupt.\(nsFileName.pathExtension)"
+        backupURL = directoryURL.appendingPathComponent(backupName)
         try FileManager.default.createDirectory(
             at: directoryURL,
             withIntermediateDirectories: true
         )
     }
 
-    func writeQueries(_ queries: [SavedBatchQuery]) throws {
-        try JSONEncoder().encode(queries).write(to: fileURL, options: [.atomic])
+    func write(_ items: [Element]) throws {
+        try JSONEncoder().encode(items).write(to: fileURL, options: [.atomic])
     }
 
-    func readQueries() throws -> [SavedBatchQuery] {
-        try JSONDecoder().decode([SavedBatchQuery].self, from: Data(contentsOf: fileURL))
+    func read() throws -> [Element] {
+        try JSONDecoder().decode([Element].self, from: Data(contentsOf: fileURL))
     }
 
     func remove() {
