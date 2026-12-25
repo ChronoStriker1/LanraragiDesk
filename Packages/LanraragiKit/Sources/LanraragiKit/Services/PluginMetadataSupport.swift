@@ -52,23 +52,55 @@ public enum QueuedPluginMetadataResult: Equatable, Sendable {
     }
 }
 
+public enum DirectPluginMetadataResult: Equatable, Sendable {
+    case patch(PluginMetadataPatch)
+    case noChanges
+    case failed(message: String?)
+}
+
 /// Shared interpretation of plugin output and options used by single-archive and batch flows.
 public enum PluginMetadataSupport {
-    public static func parsePatch(from response: String) -> PluginMetadataPatch? {
+    public static func directResult(from response: String) -> DirectPluginMetadataResult {
         guard
             let data = response.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data)
         else {
-            return nil
+            return .noChanges
         }
 
-        guard let payload = extractPayload(from: object) else { return nil }
+        if let dict = object as? [String: Any] {
+            if isFailureStatus(dict["success"]) {
+                return .failed(message: normalized(scalarString(dict["error"])))
+            }
+            if dict["success"] == nil,
+               let resultDict = dict["result"] as? [String: Any],
+               isFailureStatus(resultDict["success"]) {
+                return .failed(message: normalized(scalarString(resultDict["error"])) ?? normalized(scalarString(dict["error"])))
+            }
+        }
+
+        guard let payload = extractPayload(from: object) else {
+            if let dict = object as? [String: Any],
+               dict["success"] == nil,
+               let error = normalized(scalarString(dict["error"])) {
+                return .failed(message: error)
+            }
+            return .noChanges
+        }
 
         let title = scalarString(payload["title"])
         let summary = scalarString(payload["summary"])
         let newTags = csvString(payload["new_tags"])
         let fullTags = csvString(payload["tags"])
-        return makePatch(title: title, summary: summary, newTags: newTags, fullTags: fullTags)
+        if let patch = makePatch(title: title, summary: summary, newTags: newTags, fullTags: fullTags) {
+            return .patch(patch)
+        }
+        return .noChanges
+    }
+
+    public static func parsePatch(from response: String) -> PluginMetadataPatch? {
+        guard case .patch(let patch) = directResult(from: response) else { return nil }
+        return patch
     }
 
     /// Validates the result contract produced by LANraragi's `run_plugin`
@@ -153,6 +185,21 @@ public enum PluginMetadataSupport {
             isBoolean: isBoolean,
             booleanValue: booleanValue
         )
+    }
+
+    private static func isFailureStatus(_ value: Any?) -> Bool {
+        guard let value else { return false }
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return !number.boolValue
+            }
+            return number.intValue == 0
+        }
+        if let string = value as? String {
+            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return trimmed == "0" || trimmed == "false"
+        }
+        return false
     }
 
     private static func scalarString(_ value: Any?) -> String? {

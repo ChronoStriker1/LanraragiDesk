@@ -103,6 +103,31 @@ final class PluginMetadataSupportTests: XCTestCase {
         )
     }
 
+    func testDirectResultReportsFailureAndParsePatchDropsDataWhenSuccessIsZero() {
+        let response = #"{"success":0,"error":"No matching gallery","data":{"title":"Should not apply"}}"#
+
+        XCTAssertEqual(
+            PluginMetadataSupport.directResult(from: response),
+            .failed(message: "No matching gallery")
+        )
+        XCTAssertNil(PluginMetadataSupport.parsePatch(from: response))
+    }
+
+    func testDirectResultReportsFailureWithEmptyData() {
+        let response = #"{"success":0,"error":"No matching gallery","data":{}}"#
+
+        XCTAssertEqual(
+            PluginMetadataSupport.directResult(from: response),
+            .failed(message: "No matching gallery")
+        )
+    }
+
+    func testDirectResultReturnsNoChangesForSuccessfulEmptyResponse() {
+        let response = #"{"success":1,"error":null,"data":{}}"#
+
+        XCTAssertEqual(PluginMetadataSupport.directResult(from: response), .noChanges)
+    }
+
     func testSignatureTreatsTagOrderCaseAndSpacingAsEquivalent() {
         let first = PluginMetadataSupport.signature(
             title: " Title ",

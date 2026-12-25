@@ -558,7 +558,8 @@ struct BatchView: View {
                                 arcid: arcid,
                                 arg: pluginArgument
                             )
-                            if let patch = PluginMetadataSupport.parsePatch(from: raw) {
+                            switch PluginMetadataSupport.directResult(from: raw) {
+                            case .patch(let patch):
                                 let applied = applyPluginPatch(
                                     patch,
                                     currentTitle: previewTitle,
@@ -569,8 +570,12 @@ struct BatchView: View {
                                 previewTitle = applied.title
                                 previewTags = applied.tags
                                 previewSummary = applied.summary
+                                details.append("Plugin preview executed without saving.")
+                            case .noChanges:
+                                details.append("Plugin preview executed without saving.")
+                            case .failed(let message):
+                                throw PluginPreviewFailure(message: message ?? "Plugin failed.")
                             }
-                            details.append("Plugin preview executed without saving.")
                         } else {
                             details.append("Plugin output not fetched in this preview.")
                         }
@@ -931,4 +936,9 @@ struct BatchView: View {
         get { runState.liveEvents }
         nonmutating set { runState.liveEvents = newValue }
     }
+}
+
+private struct PluginPreviewFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
 }
