@@ -83,7 +83,7 @@ public struct TankoubonList: Decodable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        result = (try? c.decode([Tankoubon].self, forKey: .result)) ?? []
+        result = try c.decode([Tankoubon].self, forKey: .result)
         total = (try? c.decode(Int.self, forKey: .total)) ?? result.count
         filtered = (try? c.decode(Int.self, forKey: .filtered)) ?? result.count
     }

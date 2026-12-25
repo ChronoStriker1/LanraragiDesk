@@ -114,4 +114,15 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         XCTAssertEqual(params[1].defaultValue, "abc")
         XCTAssertEqual(params[1].description, "Fallback help")
     }
+
+    func testTankoubonListRejectsMissingOrInvalidResult() throws {
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(TankoubonList.self, from: Data(#"{"error":"database busy"}"#.utf8))
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(TankoubonList.self, from: Data(#"{"result":"not-an-array"}"#.utf8))
+        )
+        let valid = try JSONDecoder().decode(TankoubonList.self, from: Data(#"{"result":[],"total":0,"filtered":0}"#.utf8))
+        XCTAssertTrue(valid.result.isEmpty)
+    }
 }
