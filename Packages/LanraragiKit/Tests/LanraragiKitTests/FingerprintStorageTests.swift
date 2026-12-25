@@ -112,9 +112,8 @@ final class FingerprintStorageTests: XCTestCase {
         withExtendedLifetime(store) {}
     }
 
-    func testIndexerConfigDefaultsToNoFallbackThumbnails() {
-        let config = IndexerConfig()
-        XCTAssertTrue(config.noFallbackThumbnails)
+    func testIndexerUsesNoFallbackThumbnails() {
+        XCTAssertTrue(FingerprintIndexer.noFallbackThumbnails)
     }
 
     private func scalarInt64(url: URL, sql: String) throws -> Int64 {

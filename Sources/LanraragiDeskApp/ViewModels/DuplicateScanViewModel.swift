@@ -45,13 +45,6 @@ final class DuplicateScanViewModel: ObservableObject {
         case cleared([IndexStore.NotDuplicatePair])
     }
 
-    static let defaultIndexerConfig = IndexerConfig(
-        concurrency: 4,
-        resumeFromLastStart: false,
-        skipExisting: true,
-        noFallbackThumbnails: true
-    )
-
     init(
         thumbnails: ThumbnailLoader = ThumbnailLoader(),
         archives: ArchiveLoader = ArchiveLoader(),
@@ -147,12 +140,11 @@ final class DuplicateScanViewModel: ObservableObject {
                     store: store,
                     baseURL: profile.baseURL,
                     language: profile.language,
-                    config: Self.defaultIndexerConfig,
                     progress: { [weak self] p in
                         Task { @MainActor in
                             guard let self, self.runID == rid else { return }
                             let total = max(1, p.total)
-                            let processed = min(total, p.startOffset + p.seen)
+                            let processed = min(total, p.seen)
                             let failureDetail = p.firstError.map { " • First: \($0)" } ?? ""
                             let text = "Indexing covers: \(processed)/\(total) (\(p.failed) failed)\(failureDetail)"
                             self.status = .running(text)
