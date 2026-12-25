@@ -81,3 +81,76 @@ struct HoverTagCloud: View {
         .frame(maxHeight: 220)
     }
 }
+
+struct ArchiveHoverDetailsPopoverModifier: ViewModifier {
+    let title: String
+    let summary: String
+    let tags: String
+    let pageCount: Int
+    var allowHoverDetails: Bool = true
+    @Binding var isHoveringCover: Bool
+    @Binding var isPresented: Bool
+    let onSelectTag: (String) -> Void
+
+    @State private var hoveringPopover: Bool = false
+    @State private var popoverOpenTask: Task<Void, Never>?
+    @State private var popoverCloseTask: Task<Void, Never>?
+
+    private static let hoverOpenDelayNs: UInt64 = 140_000_000
+    private static let hoverCloseDelayNs: UInt64 = 200_000_000
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                isHoveringCover = hovering
+                updatePopoverVisibility()
+            }
+            .popover(isPresented: $isPresented) {
+                ArchiveHoverDetailsView(
+                    title: title,
+                    summary: summary,
+                    tags: tags,
+                    pageCount: pageCount,
+                    onSelectTag: { rawTag in
+                        onSelectTag(rawTag)
+                        isPresented = false
+                    }
+                )
+                .onHover { hovering in
+                    hoveringPopover = hovering
+                    updatePopoverVisibility()
+                }
+            }
+    }
+
+    private func updatePopoverVisibility() {
+        popoverOpenTask?.cancel()
+        popoverCloseTask?.cancel()
+
+        if isHoveringCover {
+            guard allowHoverDetails else {
+                isPresented = false
+                return
+            }
+            popoverOpenTask = Task {
+                try? await Task.sleep(nanoseconds: Self.hoverOpenDelayNs)
+                if !Task.isCancelled, isHoveringCover {
+                    isPresented = true
+                }
+            }
+            return
+        }
+
+        if hoveringPopover {
+            isPresented = true
+            return
+        }
+
+        popoverCloseTask = Task {
+            try? await Task.sleep(nanoseconds: Self.hoverCloseDelayNs)
+            if !Task.isCancelled, !(isHoveringCover || hoveringPopover) {
+                isPresented = false
+            }
+        }
+    }
+}

@@ -230,13 +230,7 @@ private struct MainPageCarouselCard: View {
 
     @State private var showDetails: Bool = false
     @State private var hoveringCover: Bool = false
-    @State private var hoveringPopover: Bool = false
     @State private var hoveringSelectionControl: Bool = false
-    @State private var popoverOpenTask: Task<Void, Never>?
-    @State private var popoverCloseTask: Task<Void, Never>?
-
-    private static let hoverOpenDelayNs: UInt64 = 140_000_000
-    private static let hoverCloseDelayNs: UInt64 = 200_000_000
 
     private var title: String {
         let t = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -276,26 +270,17 @@ private struct MainPageCarouselCard: View {
                             .padding(8)
                     }
                 }
-                .onHover { hovering in
-                    hoveringCover = hovering
-                    updatePopoverVisibility()
-                }
-                .popover(isPresented: $showDetails) {
-                    ArchiveHoverDetailsView(
-                        title: metadata.title ?? title,
-                        summary: metadata.summary ?? "",
-                        tags: metadata.tags ?? "",
-                        pageCount: metadata.pagecount ?? 0,
-                        onSelectTag: { rawTag in
-                            appModel.requestLibrarySearch(profileID: profile.id, query: rawTag)
-                            showDetails = false
-                        }
-                    )
-                    .onHover { hovering in
-                        hoveringPopover = hovering
-                        updatePopoverVisibility()
+                .modifier(ArchiveHoverDetailsPopoverModifier(
+                    title: metadata.title ?? title,
+                    summary: metadata.summary ?? "",
+                    tags: metadata.tags ?? "",
+                    pageCount: metadata.pagecount ?? 0,
+                    isHoveringCover: $hoveringCover,
+                    isPresented: $showDetails,
+                    onSelectTag: { rawTag in
+                        appModel.requestLibrarySearch(profileID: profile.id, query: rawTag)
                     }
-                }
+                ))
 
                 LinearGradient(
                     colors: [.clear, .black.opacity(0.82)],
@@ -396,40 +381,6 @@ private struct MainPageCarouselCard: View {
     private func openArchiveInBrowser() {
         guard let url = profile.readerURL(for: metadata.arcid) else { return }
         NSWorkspace.shared.open(url)
-    }
-
-    private func updatePopoverVisibility() {
-        popoverOpenTask?.cancel()
-        popoverCloseTask?.cancel()
-
-        if hoveringCover {
-            // Avoid opening details during incidental passes across the carousel.
-            popoverOpenTask = Task {
-                try? await Task.sleep(nanoseconds: Self.hoverOpenDelayNs)
-                if Task.isCancelled { return }
-                await MainActor.run {
-                    if hoveringCover {
-                        showDetails = true
-                    }
-                }
-            }
-            return
-        }
-
-        if hoveringPopover {
-            showDetails = true
-            return
-        }
-
-        popoverCloseTask = Task {
-            try? await Task.sleep(nanoseconds: Self.hoverCloseDelayNs)
-            if Task.isCancelled { return }
-            await MainActor.run {
-                if !(hoveringCover || hoveringPopover) {
-                    showDetails = false
-                }
-            }
-        }
     }
 
 }

@@ -1229,12 +1229,7 @@ private struct LibraryCard: View {
     @State private var metadataError: String?
     @State private var showDetails: Bool = false
     @State private var hoveringCover: Bool = false
-    @State private var hoveringPopover: Bool = false
     @State private var hoveringSelectionControl: Bool = false
-    @State private var popoverOpenTask: Task<Void, Never>?
-    @State private var popoverCloseTask: Task<Void, Never>?
-    private static let hoverOpenDelayNs: UInt64 = 140_000_000
-    private static let hoverCloseDelayNs: UInt64 = 200_000_000
 
     private func openReaderFromCard() {
         showDetails = false
@@ -1259,26 +1254,16 @@ private struct LibraryCard: View {
                             .padding(8)
                     }
                 }
-                .onHover { hovering in
-                    hoveringCover = hovering
-                    updatePopoverVisibility()
-                }
-                .popover(isPresented: $showDetails) {
-                    ArchiveHoverDetailsView(
-                        title: meta?.title ?? title,
-                        summary: meta?.summary ?? "",
-                        tags: meta?.tags ?? "",
-                        pageCount: meta?.pagecount ?? 0,
-                        onSelectTag: { rawTag in
-                            onSelectTag(rawTag)
-                            showDetails = false
-                        }
-                    )
-                    .onHover { hovering in
-                        hoveringPopover = hovering
-                        updatePopoverVisibility()
-                    }
-                }
+                .modifier(ArchiveHoverDetailsPopoverModifier(
+                    title: meta?.title ?? title,
+                    summary: meta?.summary ?? "",
+                    tags: meta?.tags ?? "",
+                    pageCount: meta?.pagecount ?? 0,
+                    allowHoverDetails: allowHoverDetails,
+                    isHoveringCover: $hoveringCover,
+                    isPresented: $showDetails,
+                    onSelectTag: onSelectTag
+                ))
 
             LinearGradient(
                 colors: [.clear, .black.opacity(0.82)],
@@ -1356,46 +1341,6 @@ private struct LibraryCard: View {
                 title = resolved.title
                 metadataError = resolved.errorText
                 self.meta = nil
-            }
-        }
-    }
-
-    private func updatePopoverVisibility() {
-        popoverOpenTask?.cancel()
-        popoverCloseTask?.cancel()
-
-        if hoveringCover {
-            guard allowHoverDetails else {
-                showDetails = false
-                return
-            }
-            // Intent delay prevents accidental retargeting when cursor passes over
-            // narrow popover-arrow gaps between nearby covers.
-            popoverOpenTask = Task {
-                try? await Task.sleep(nanoseconds: Self.hoverOpenDelayNs)
-                if Task.isCancelled { return }
-                await MainActor.run {
-                    if hoveringCover {
-                        showDetails = true
-                    }
-                }
-            }
-            return
-        }
-
-        if hoveringPopover {
-            showDetails = true
-            return
-        }
-
-        // Give the cursor time to move from the cover to the popover without it collapsing immediately.
-        popoverCloseTask = Task {
-            try? await Task.sleep(nanoseconds: Self.hoverCloseDelayNs)
-            if Task.isCancelled { return }
-            await MainActor.run {
-                if !(hoveringCover || hoveringPopover) {
-                    showDetails = false
-                }
             }
         }
     }
