@@ -44,4 +44,17 @@ final class EnglishTitlesRunOwnershipTests: XCTestCase {
         XCTAssertTrue(ownership.requestCancellation(of: second))
         XCTAssertFalse(ownership.requestCancellation(of: second))
     }
+
+    @MainActor
+    func testLoadPersistedStateReportsKeychainFailureAndAllowsMissingKey() {
+        let vm = EnglishTitlesOnlyViewModel()
+
+        vm.loadPersistedState(readKey: { _ in nil })
+        XCTAssertNil(vm.statusText)
+
+        vm.loadPersistedState(readKey: { _ in
+            throw KeychainService.KeychainError(status: -25308)
+        })
+        XCTAssertEqual(vm.statusText, "Failed to load OpenAI key: Keychain unavailable (-25308)")
+    }
 }

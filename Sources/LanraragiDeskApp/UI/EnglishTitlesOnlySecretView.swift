@@ -52,9 +52,17 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
         selectedProvider == .openAIAPI
     }
 
-    func loadPersistedState() {
-        if let key = try? KeychainService.getString(account: Self.openAIKeyAccount) {
-            openAIKey = key
+    func loadPersistedState(
+        readKey: (String) throws -> String? = { account in
+            try KeychainService.getString(account: account)
+        }
+    ) {
+        do {
+            if let key = try readKey(Self.openAIKeyAccount) {
+                openAIKey = key
+            }
+        } catch {
+            statusText = "Failed to load OpenAI key: \(ErrorPresenter.short(error))"
         }
         selectedModel = Self.sanitizedModel(selectedModel, for: selectedProvider)
         UserDefaults.standard.set(selectedModel, forKey: Self.modelDefaultsKey)
