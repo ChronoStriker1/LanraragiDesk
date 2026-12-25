@@ -539,7 +539,9 @@ enum StatisticsCloudHTML {
 
         function decodeWords(base64Payload) {
           try {
-            return JSON.parse(atob(base64Payload));
+            const binary = atob(base64Payload);
+            const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+            return JSON.parse(new TextDecoder("utf-8").decode(bytes));
           } catch (_) {
             return [];
           }

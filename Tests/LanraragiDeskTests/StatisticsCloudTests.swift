@@ -48,6 +48,36 @@ final class StatisticsCloudTests: XCTestCase {
         let tapped = await handler.waitForFirstTap()
         XCTAssertEqual(tapped, "artist:alice")
     }
+
+    func testCloudDecodesUTF8NonASCIITagsWithoutMojibake() async throws {
+        let handler = TagTapRecorder()
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(handler, name: "tagTap")
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 300), configuration: config)
+        defer {
+            config.userContentController.removeScriptMessageHandler(forName: "tagTap")
+        }
+
+        let navDelegate = NavigationWaiter()
+        webView.navigationDelegate = navDelegate
+        webView.loadHTMLString(StatisticsCloudHTML.template, baseURL: nil)
+        await navDelegate.waitForFinish()
+
+        let payload = #"[{"token":"series:pokémon","text":"series:pokémon","namespace":"series","weight":8},{"token":"character:霊夢","text":"character:霊夢","namespace":"character","weight":6}]"#
+        let base64 = Data(payload.utf8).base64EncodedString()
+
+        _ = try await webView.evaluateJavaScript("window.renderCloudFromBase64('\(base64)');")
+        let texts = try await webView.evaluateJavaScript(
+            "Array.from(document.querySelectorAll('#tagCloud .jqcloud-word')).map(e => e.textContent)"
+        ) as? [String]
+        XCTAssertEqual(texts, ["series:pokémon", "character:霊夢"])
+
+        _ = try await webView.evaluateJavaScript(
+            "document.querySelectorAll('#tagCloud .jqcloud-word')[1].click();"
+        )
+        let tapped = await handler.waitForFirstTap()
+        XCTAssertEqual(tapped, "character:霊夢")
+    }
 }
 
 @MainActor
