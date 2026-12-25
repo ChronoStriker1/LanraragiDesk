@@ -512,8 +512,10 @@ private struct PairCompareView: View {
             do {
                 async let a = archives.metadata(profile: profile, arcid: pair.arcidA)
                 async let b = archives.metadata(profile: profile, arcid: pair.arcidB)
-                metaA = try await a
-                metaB = try await b
+                let (loadedA, loadedB) = try await (a, b)
+                guard !Task.isCancelled else { return }
+                metaA = loadedA
+                metaB = loadedB
             } catch {
                 // Ignore; the compare UI still works with IDs only.
             }
@@ -1147,10 +1149,7 @@ private struct SyncedPagesGridView: View {
     let onSetCoverFromPage: (String, Int) async -> Void
     @Binding var scrollMinY: CGFloat
 
-    @State private var pagesA: [URL] = []
-    @State private var pagesB: [URL] = []
-    @State private var errorA: String?
-    @State private var errorB: String?
+    @StateObject private var pagesState = PairPagesState()
     @State private var reloadToken: Int = 0
 
     init(
@@ -1175,17 +1174,17 @@ private struct SyncedPagesGridView: View {
 
     var body: some View {
         Group {
-            if pagesA.isEmpty && pagesB.isEmpty && (errorA != nil || errorB != nil) {
+            if pagesState.pagesA.isEmpty && pagesState.pagesB.isEmpty && (pagesState.errorA != nil || pagesState.errorB != nil) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Pages failed to load")
                         .font(.headline)
-                    if let errorA {
+                    if let errorA = pagesState.errorA {
                         Text("Left (\(arcidA)): \(errorA)")
                             .font(.caption)
                             .foregroundStyle(.red)
                             .textSelection(.enabled)
                     }
-                    if let errorB {
+                    if let errorB = pagesState.errorB {
                         Text("Right (\(arcidB)): \(errorB)")
                             .font(.caption)
                             .foregroundStyle(.red)
@@ -1195,7 +1194,7 @@ private struct SyncedPagesGridView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(12)
-            } else if pagesA.isEmpty && pagesB.isEmpty && errorA == nil && errorB == nil {
+            } else if pagesState.pagesA.isEmpty && pagesState.pagesB.isEmpty && pagesState.errorA == nil && pagesState.errorB == nil {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Loading pages…")
@@ -1221,13 +1220,13 @@ private struct SyncedPagesGridView: View {
                         .allowsHitTesting(false)
 
                         LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(stride(from: 0, to: max(pagesA.count, pagesB.count), by: cols).map { $0 }, id: \.self) { start in
+                            ForEach(stride(from: 0, to: max(pagesState.pagesA.count, pagesState.pagesB.count), by: cols).map { $0 }, id: \.self) { start in
                                 HStack(alignment: .top, spacing: centerGap) {
                                     PageGridSide(
                                         profile: profile,
                                         arcid: arcidA,
-                                        pages: pagesA,
-                                        unavailable: pagesA.isEmpty && errorA != nil,
+                                        pages: pagesState.pagesA,
+                                        unavailable: pagesState.pagesA.isEmpty && pagesState.errorA != nil,
                                         startIndex: start,
                                         count: cols,
                                         tileHeight: tileHeight,
@@ -1240,8 +1239,8 @@ private struct SyncedPagesGridView: View {
                                     PageGridSide(
                                         profile: profile,
                                         arcid: arcidB,
-                                        pages: pagesB,
-                                        unavailable: pagesB.isEmpty && errorB != nil,
+                                        pages: pagesState.pagesB,
+                                        unavailable: pagesState.pagesB.isEmpty && pagesState.errorB != nil,
                                         startIndex: start,
                                         count: cols,
                                         tileHeight: tileHeight,
@@ -1266,19 +1265,19 @@ private struct SyncedPagesGridView: View {
                     }
                     .overlay(alignment: .topLeading) {
                         VStack(alignment: .leading, spacing: 6) {
-                            if let errorA {
+                            if let errorA = pagesState.errorA {
                                 Text("Left pages: \(errorA)")
                                     .font(.caption2)
                                     .foregroundStyle(.red)
                                     .textSelection(.enabled)
                             }
-                            if let errorB {
+                            if let errorB = pagesState.errorB {
                                 Text("Right pages: \(errorB)")
                                     .font(.caption2)
                                     .foregroundStyle(.red)
                                     .textSelection(.enabled)
                             }
-                            if errorA != nil || errorB != nil {
+                            if pagesState.errorA != nil || pagesState.errorB != nil {
                                 Button("Retry") { reloadToken &+= 1 }
                                     .controlSize(.mini)
                             }
@@ -1294,37 +1293,64 @@ private struct SyncedPagesGridView: View {
         // Keep the green box at least one tile high even while loading/errors.
         .frame(minHeight: ReviewLayout.minPagesViewportHeight)
         .task(id: "\(arcidA)|\(arcidB)|\(reloadToken)") {
-            pagesA = []
-            pagesB = []
-            errorA = nil
-            errorB = nil
             scrollMinY = 0
+            await pagesState.load(
+                profile: profile,
+                arcidA: arcidA,
+                arcidB: arcidB,
+                archives: archives
+            )
+        }
+    }
+}
 
-            async let aRes: Result<[URL], Error> = {
-                do { return .success(try await archives.pageURLs(profile: profile, arcid: arcidA)) }
-                catch { return .failure(error) }
-            }()
-            async let bRes: Result<[URL], Error> = {
-                do { return .success(try await archives.pageURLs(profile: profile, arcid: arcidB)) }
-                catch { return .failure(error) }
-            }()
+@MainActor
+final class PairPagesState: ObservableObject {
+    @Published private(set) var pagesA: [URL] = []
+    @Published private(set) var pagesB: [URL] = []
+    @Published private(set) var errorA: String?
+    @Published private(set) var errorB: String?
 
-            let (a, b) = await (aRes, bRes)
+    private var activeLoadID: UUID?
 
-            switch a {
-            case .success(let pages): pagesA = pages
-            case .failure(let err):
-                if !(Task.isCancelled || ErrorPresenter.isCancellationLike(err)) {
-                    errorA = ErrorPresenter.short(err)
-                }
+    func load(
+        profile: Profile,
+        arcidA: String,
+        arcidB: String,
+        archives: ArchiveLoader
+    ) async {
+        let loadID = UUID()
+        activeLoadID = loadID
+        pagesA = []
+        pagesB = []
+        errorA = nil
+        errorB = nil
+
+        async let aRes: Result<[URL], Error> = {
+            do { return .success(try await archives.pageURLs(profile: profile, arcid: arcidA)) }
+            catch { return .failure(error) }
+        }()
+        async let bRes: Result<[URL], Error> = {
+            do { return .success(try await archives.pageURLs(profile: profile, arcid: arcidB)) }
+            catch { return .failure(error) }
+        }()
+
+        let (a, b) = await (aRes, bRes)
+        guard !Task.isCancelled, activeLoadID == loadID else { return }
+
+        switch a {
+        case .success(let pages): pagesA = pages
+        case .failure(let err):
+            if !ErrorPresenter.isCancellationLike(err) {
+                errorA = ErrorPresenter.short(err)
             }
+        }
 
-            switch b {
-            case .success(let pages): pagesB = pages
-            case .failure(let err):
-                if !(Task.isCancelled || ErrorPresenter.isCancellationLike(err)) {
-                    errorB = ErrorPresenter.short(err)
-                }
+        switch b {
+        case .success(let pages): pagesB = pages
+        case .failure(let err):
+            if !ErrorPresenter.isCancellationLike(err) {
+                errorB = ErrorPresenter.short(err)
             }
         }
     }

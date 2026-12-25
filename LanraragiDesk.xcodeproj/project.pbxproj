@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00F781153A8DB5C70DE6A516 /* NotMatchListPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 008A9E458C967B2F33F948A9 /* NotMatchListPresentation.swift */; };
+		06E203750F4DCD2E7488F9BA /* PairPagesStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E33D92B8FB45FE17648E033 /* PairPagesStateTests.swift */; };
 		0C08E467F7D7B634D7226213 /* ProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A83932B085B518AD0C096ECD /* ProcessRunner.swift */; };
 		103975B67BA13B7A402025EF /* StatisticsCloudTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC7402B0207A535FC02DA962 /* StatisticsCloudTests.swift */; };
 		130862FF85B509435312CB5E /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD459C22BE11F681F28C2F38 /* ReaderView.swift */; };
@@ -135,6 +136,7 @@
 		35B2BA79EFD2E9DCFD861F1E /* ArchiveLoaderInFlightRegistryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveLoaderInFlightRegistryTests.swift; sourceTree = "<group>"; };
 		367FD6B12C893A96F63201E8 /* LanraragiDesk.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LanraragiDesk.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		37CE4CEE7B46E6D3E700F0E9 /* TitleTranslationProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleTranslationProvider.swift; sourceTree = "<group>"; };
+		3E33D92B8FB45FE17648E033 /* PairPagesStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairPagesStateTests.swift; sourceTree = "<group>"; };
 		40493C363CC7F009DAFF416E /* BatchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchView.swift; sourceTree = "<group>"; };
 		459B7EE09D6D1F08753A893C /* ThumbnailLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailLoader.swift; sourceTree = "<group>"; };
 		45CDF37DD1807CCD6790C3B4 /* EnglishTitlesRunOwnershipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnglishTitlesRunOwnershipTests.swift; sourceTree = "<group>"; };
@@ -285,6 +287,7 @@
 				F2212FE3BBA1F3CFF11F8CBA /* LibraryViewModelLoadAllTests.swift */,
 				3496DB36FAB1A546BD7CE606 /* MetadataWriteFreshnessTests.swift */,
 				EEF85B5186573F53727887BC /* NotMatchListPresentationTests.swift */,
+				3E33D92B8FB45FE17648E033 /* PairPagesStateTests.swift */,
 				9A8CEB206BBE101E96EE7976 /* ProcessRunnerTests.swift */,
 				E551FB8BE2467E33966B9B1B /* ProfileStoreTests.swift */,
 				65F7E000C63FE831A42EBF06 /* ReaderNavigationTests.swift */,
@@ -512,6 +515,7 @@
 				1FA7C69887E33D066CFAC0E5 /* LibraryViewModelLoadAllTests.swift in Sources */,
 				1C734CFFE82BE09225F5CCA0 /* MetadataWriteFreshnessTests.swift in Sources */,
 				AB64D9CF488429DCE4D3F6F1 /* NotMatchListPresentationTests.swift in Sources */,
+				06E203750F4DCD2E7488F9BA /* PairPagesStateTests.swift in Sources */,
 				3C2EFC2FC7EF729E09B1B867 /* ProcessRunnerTests.swift in Sources */,
 				3DDFE226FA27B60AD10E38D8 /* ProfileStoreTests.swift in Sources */,
 				33D7C8EA9BD3F71208FA5666 /* ReaderNavigationTests.swift in Sources */,
