@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		00F781153A8DB5C70DE6A516 /* NotMatchListPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 008A9E458C967B2F33F948A9 /* NotMatchListPresentation.swift */; };
 		0C08E467F7D7B634D7226213 /* ProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A83932B085B518AD0C096ECD /* ProcessRunner.swift */; };
+		103975B67BA13B7A402025EF /* StatisticsCloudTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC7402B0207A535FC02DA962 /* StatisticsCloudTests.swift */; };
 		130862FF85B509435312CB5E /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD459C22BE11F681F28C2F38 /* ReaderView.swift */; };
 		18480DB763E93B8B9BEFD8C6 /* CodexCLITranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F100F835342ECA0C078C5C26 /* CodexCLITranslationService.swift */; };
 		1BBBB5EBF9E544B83D50ED44 /* LibraryRequestTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02CE4908AD30A0FC5FEE0A97 /* LibraryRequestTiming.swift */; };
@@ -202,6 +203,7 @@
 		F2212FE3BBA1F3CFF11F8CBA /* LibraryViewModelLoadAllTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViewModelLoadAllTests.swift; sourceTree = "<group>"; };
 		F4D929F9A0F9C6B65C283387 /* LanraragiKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LanraragiKit; path = Packages/LanraragiKit; sourceTree = SOURCE_ROOT; };
 		F4FA9F33C90C60A22DF47E62 /* BatchQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchQuery.swift; sourceTree = "<group>"; };
+		FC7402B0207A535FC02DA962 /* StatisticsCloudTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsCloudTests.swift; sourceTree = "<group>"; };
 		FD8EF7036038B9DFB882C706 /* ReaderNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNavigation.swift; sourceTree = "<group>"; };
 		FF5978E02C65E10E0EEF7643 /* LanraragiDeskApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanraragiDeskApp.swift; sourceTree = "<group>"; };
 		FFD900A7362E768EBA9F7DB7 /* PluginsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginsViewModel.swift; sourceTree = "<group>"; };
@@ -288,6 +290,7 @@
 				65F7E000C63FE831A42EBF06 /* ReaderNavigationTests.swift */,
 				89B195C7E9AECC2167D147D4 /* ReaderRouteTests.swift */,
 				1EE565958CDFE89D21B1F6AF /* SavedQueryStoreTests.swift */,
+				FC7402B0207A535FC02DA962 /* StatisticsCloudTests.swift */,
 				205C9159178DAB99615B398F /* TagParsingTimestampTests.swift */,
 				45FE612A227FA8C0D95F99AA /* TitleNormalizationTagTests.swift */,
 			);
@@ -514,6 +517,7 @@
 				33D7C8EA9BD3F71208FA5666 /* ReaderNavigationTests.swift in Sources */,
 				F42DA4E2F94B558355D70068 /* ReaderRouteTests.swift in Sources */,
 				8701F2E68F6FFADD1CEFD945 /* SavedQueryStoreTests.swift in Sources */,
+				103975B67BA13B7A402025EF /* StatisticsCloudTests.swift in Sources */,
 				F56770F417B4615309D0044D /* TagParsingTimestampTests.swift in Sources */,
 				DC5E4BC1C95BFCF22D3BA0C7 /* TitleNormalizationTagTests.swift in Sources */,
 			);

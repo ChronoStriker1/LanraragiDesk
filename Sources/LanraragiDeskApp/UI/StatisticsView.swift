@@ -402,17 +402,19 @@ private struct StatisticsCloudWebView: NSViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsMagnification = false
-        webView.loadHTMLString(Coordinator.htmlTemplate, baseURL: baseURL)
-        context.coordinator.currentBaseURL = baseURL
+        let normalizedURL = StatisticsCloudHTML.normalizedBaseURL(baseURL)
+        webView.loadHTMLString(StatisticsCloudHTML.template, baseURL: normalizedURL)
+        context.coordinator.currentBaseURL = normalizedURL
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        if context.coordinator.currentBaseURL != baseURL {
-            context.coordinator.currentBaseURL = baseURL
+        let normalizedURL = StatisticsCloudHTML.normalizedBaseURL(baseURL)
+        if context.coordinator.currentBaseURL != normalizedURL {
+            context.coordinator.currentBaseURL = normalizedURL
             context.coordinator.lastWordsSignature = nil
             context.coordinator.ready = false
-            webView.loadHTMLString(Coordinator.htmlTemplate, baseURL: baseURL)
+            webView.loadHTMLString(StatisticsCloudHTML.template, baseURL: normalizedURL)
         }
 
         context.coordinator.push(words: words, into: webView)
@@ -425,115 +427,6 @@ private struct StatisticsCloudWebView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         static let messageName = "tagTap"
-
-        static let htmlTemplate = """
-        <!doctype html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1">
-          <link rel="stylesheet" href="/css/vendor/jqcloud.min.css">
-          <style>
-            html, body {
-              margin: 0;
-              width: 100%;
-              height: 100%;
-              overflow: hidden;
-              background: transparent;
-            }
-            #tagCloud {
-              width: 100%;
-              height: 500px;
-            }
-            #tagCloud .jqcloud-word {
-              cursor: pointer;
-              user-select: none;
-              text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
-            }
-            #tagCloud .ns-artist { color: #6ea8ff !important; }
-            #tagCloud .ns-group { color: #ffa94d !important; }
-            #tagCloud .ns-character { color: #ff75c3 !important; }
-            #tagCloud .ns-series { color: #9b8cff !important; }
-            #tagCloud .ns-language { color: #6fda8b !important; }
-            #tagCloud .ns-source { color: #4fd1c5 !important; }
-          </style>
-          <script src="/js/vendor/jquery.min.js"></script>
-          <script src="/js/vendor/jqcloud.min.js"></script>
-          <script>
-            window.__cloudReady = false;
-
-            function decodeWords(base64Payload) {
-              try {
-                return JSON.parse(atob(base64Payload));
-              } catch (_) {
-                return [];
-              }
-            }
-
-            function namespaceClass(namespaceValue) {
-              const safe = String(namespaceValue || "").replace(/[^a-z0-9_-]/gi, "");
-              return safe.length ? "ns-" + safe : "";
-            }
-
-            function buildWordItems(words) {
-              return words.map((word) => ({
-                text: word.text,
-                weight: Math.max(1, Number(word.weight || 1)),
-                html: {
-                  class: ("jqcloud-word " + namespaceClass(word.namespace)).trim(),
-                  title: word.text + " (" + word.weight + ")",
-                  "data-token": word.token
-                }
-              }));
-            }
-
-            function renderFallback(words) {
-              const host = document.getElementById("tagCloud");
-              if (!host) return;
-              host.innerHTML = words.map((w) => "<span class='jqcloud-word' data-token='" +
-                String(w.token).replace(/'/g, "&#39;") + "'>" +
-                String(w.text).replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</span>").join(" ");
-            }
-
-            window.renderCloudFromBase64 = function(base64Payload) {
-              const sourceWords = decodeWords(base64Payload);
-              const host = $("#tagCloud");
-              if (!host.length) return;
-
-              if (!window.jQuery || !$.fn || !$.fn.jQCloud) {
-                renderFallback(sourceWords);
-                return;
-              }
-
-              const cloudWords = buildWordItems(sourceWords);
-              try { host.jQCloud("destroy"); } catch (_) {}
-              host.empty();
-              host.jQCloud(cloudWords, {
-                autoResize: true,
-                removeOverflowing: false,
-                delay: 18
-              });
-            };
-
-            $(document).on("click.statsCloud", "#tagCloud .jqcloud-word", function(event) {
-              event.preventDefault();
-              const token = this.getAttribute("data-token") || this.textContent || "";
-              if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tagTap) {
-                window.webkit.messageHandlers.tagTap.postMessage(token);
-              }
-              return false;
-            });
-
-            window.addEventListener("load", function() {
-              window.__cloudReady = true;
-            });
-          </script>
-        </head>
-        <body>
-          <div id="tagCloud"></div>
-        </body>
-        </html>
-        """
 
         struct CloudWordPayload: Encodable {
             let token: String
@@ -595,4 +488,136 @@ private struct StatisticsCloudWebView: NSViewRepresentable {
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
     }
+}
+
+enum StatisticsCloudHTML {
+    static func normalizedBaseURL(_ url: URL) -> URL {
+        guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        if !comps.path.hasSuffix("/") {
+            comps.path += "/"
+        }
+        return comps.url ?? url
+    }
+
+    static let template = """
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <link rel="stylesheet" href="css/vendor/jqcloud.min.css">
+      <style>
+        html, body {
+          margin: 0;
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          background: transparent;
+        }
+        #tagCloud {
+          width: 100%;
+          height: 500px;
+        }
+        #tagCloud .jqcloud-word {
+          cursor: pointer;
+          user-select: none;
+          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+        }
+        #tagCloud .ns-artist { color: #6ea8ff !important; }
+        #tagCloud .ns-group { color: #ffa94d !important; }
+        #tagCloud .ns-character { color: #ff75c3 !important; }
+        #tagCloud .ns-series { color: #9b8cff !important; }
+        #tagCloud .ns-language { color: #6fda8b !important; }
+        #tagCloud .ns-source { color: #4fd1c5 !important; }
+      </style>
+      <script src="js/vendor/jquery.min.js"></script>
+      <script src="js/vendor/jqcloud.min.js"></script>
+      <script>
+        window.__cloudReady = false;
+
+        function decodeWords(base64Payload) {
+          try {
+            return JSON.parse(atob(base64Payload));
+          } catch (_) {
+            return [];
+          }
+        }
+
+        function namespaceClass(namespaceValue) {
+          const safe = String(namespaceValue || "").replace(/[^a-z0-9_-]/gi, "");
+          return safe.length ? "ns-" + safe : "";
+        }
+
+        function buildWordItems(words) {
+          return words.map((word) => ({
+            text: word.text,
+            weight: Math.max(1, Number(word.weight || 1)),
+            html: {
+              class: ("jqcloud-word " + namespaceClass(word.namespace)).trim(),
+              title: word.text + " (" + word.weight + ")",
+              "data-token": word.token
+            }
+          }));
+        }
+
+        function renderFallback(words) {
+          const host = document.getElementById("tagCloud");
+          if (!host) return;
+          host.textContent = "";
+          for (let i = 0; i < words.length; i++) {
+            const w = words[i];
+            if (i > 0) host.appendChild(document.createTextNode(" "));
+            const span = document.createElement("span");
+            span.className = ("jqcloud-word " + namespaceClass(w.namespace)).trim();
+            span.setAttribute("data-token", String(w.token));
+            span.textContent = String(w.text);
+            host.appendChild(span);
+          }
+        }
+
+        window.renderCloudFromBase64 = function(base64Payload) {
+          const sourceWords = decodeWords(base64Payload);
+          const hostElement = document.getElementById("tagCloud");
+          if (!hostElement) return;
+
+          if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.jQCloud) {
+            renderFallback(sourceWords);
+            return;
+          }
+
+          const host = window.jQuery(hostElement);
+          const cloudWords = buildWordItems(sourceWords);
+          try { host.jQCloud("destroy"); } catch (_) {}
+          host.empty();
+          host.jQCloud(cloudWords, {
+            autoResize: true,
+            removeOverflowing: false,
+            delay: 18
+          });
+        };
+
+        document.addEventListener("click", function(event) {
+          const target = event.target && event.target.closest
+            ? event.target.closest("#tagCloud .jqcloud-word")
+            : null;
+          if (!target) return;
+          event.preventDefault();
+          const token = target.getAttribute("data-token") || target.textContent || "";
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tagTap) {
+            window.webkit.messageHandlers.tagTap.postMessage(token);
+          }
+        });
+
+        window.addEventListener("load", function() {
+          window.__cloudReady = true;
+        });
+      </script>
+    </head>
+    <body>
+      <div id="tagCloud"></div>
+    </body>
+    </html>
+    """
 }
