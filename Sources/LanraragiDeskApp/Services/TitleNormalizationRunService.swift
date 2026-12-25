@@ -89,7 +89,7 @@ actor TitleNormalizationRunService {
         translationConfig: TitleTranslationConfig,
         report: @escaping @Sendable (TitleNormalizationProgress) -> Void
     ) async throws -> TitleNormalizationPlan {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         let translationClient = try await makeTranslationClient(config: translationConfig)
         let chunkSize = translationConfig.provider == .codexCLI ? codexTranslationChunkSize : translationChunkSize
         let maxConcurrentChunks = translationConfig.provider == .codexCLI ? codexMaxConcurrentTranslationChunks : maxConcurrentTranslationChunks
@@ -643,17 +643,6 @@ actor TitleNormalizationRunService {
         default:
             return nil
         }
-    }
-
-    private func makeClient(profile: Profile) throws -> LANraragiClient {
-        let apiKey = try APIKeyCredential.load(profileID: profile.id)
-
-        return LANraragiClient(configuration: .init(
-            baseURL: profile.baseURL,
-            apiKey: apiKey,
-            acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-        ))
     }
 
     private func chunkedCandidates(_ entries: [SnapshotEntry], maxItems: Int) -> [[SnapshotEntry]] {
