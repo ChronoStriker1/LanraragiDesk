@@ -216,8 +216,19 @@ struct LibraryView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            MainPageCarouselsView(profile: profile)
-                .environmentObject(appModel)
+            MainPageCarouselsView(
+                profile: profile,
+                onArchiveSaved: { updated in
+                    storeListMetadata(updated, for: updated.arcid)
+                    metadataEpoch &+= 1
+                },
+                onArchiveDeleted: { arcid in
+                    metaByArcid[arcid] = nil
+                    listRowsCache.removeRow(for: arcid)
+                    refreshLibrary(excluding: arcid)
+                }
+            )
+            .environmentObject(appModel)
 
             if let err = vm.errorText {
                 Text("Error: \(err)")

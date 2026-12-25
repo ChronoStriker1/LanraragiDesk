@@ -6,6 +6,8 @@ struct MainPageCarouselsView: View {
     @EnvironmentObject private var appModel: AppModel
 
     let profile: Profile
+    var onArchiveSaved: ((ArchiveMetadata) -> Void)? = nil
+    var onArchiveDeleted: ((String) -> Void)? = nil
 
     @StateObject private var vm = MainPageCarouselsViewModel()
     @State private var expanded: Bool = false
@@ -85,8 +87,9 @@ struct MainPageCarouselsView: View {
                 arcid: route.arcid,
                 initialMeta: nil,
                 archives: appModel.archives,
-                onSaved: { _ in
+                onSaved: { updated in
                     vm.reload(profile: profile, archives: appModel.archives, kind: selectedKind)
+                    onArchiveSaved?(updated)
                 },
                 onDelete: { arcid in
                     do {
@@ -94,6 +97,7 @@ struct MainPageCarouselsView: View {
                         await appModel.thumbnails.invalidate(profile: profile, arcid: arcid)
                         appModel.selection.remove(arcid)
                         vm.reload(profile: profile, archives: appModel.archives, kind: selectedKind)
+                        onArchiveDeleted?(arcid)
                         appModel.activity.add(.init(kind: .action, title: "Deleted archive", detail: arcid))
                     } catch {
                         appModel.activity.add(.init(kind: .error, title: "Delete archive failed", detail: "\(arcid)\n\(error)"))
