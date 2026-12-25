@@ -377,6 +377,42 @@ final class ReaderNavigationTests: XCTestCase {
         )
     }
 
+    func testAutoAdvancePausesWhileStampEditorIsOpen() {
+        XCTAssertTrue(
+            ReaderNavigation.shouldRunAutoAdvance(
+                enabled: true,
+                pageCount: 10,
+                isStampEditorOpen: false
+            )
+        )
+        XCTAssertFalse(
+            ReaderNavigation.shouldRunAutoAdvance(
+                enabled: true,
+                pageCount: 10,
+                isStampEditorOpen: true
+            )
+        )
+        XCTAssertFalse(
+            ReaderNavigation.shouldRunAutoAdvance(
+                enabled: false,
+                pageCount: 10,
+                isStampEditorOpen: false
+            )
+        )
+    }
+
+    func testNewStampEditorRouteCapturesClickedPageNumber() {
+        let route = ReaderView.StampEditorRoute.new(page: 5, x: 0.25, y: 0.75)
+
+        guard case .new(let page, let x, let y) = route else {
+            return XCTFail("Expected .new route")
+        }
+        XCTAssertEqual(page, 5)
+        XCTAssertEqual(x, 0.25)
+        XCTAssertEqual(y, 0.75)
+        XCTAssertEqual(route.id, "new-5-0.25-0.75")
+    }
+
     private func tankRoute(startingAt arcid: String) throws -> ReaderRoute {
         let context = TankoubonReaderContext(
             tankID: "TANK_1",

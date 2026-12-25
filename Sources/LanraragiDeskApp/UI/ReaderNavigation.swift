@@ -40,6 +40,14 @@ enum ReaderNavigation {
         destination == .boundary && !userInitiated
     }
 
+    static func shouldRunAutoAdvance(
+        enabled: Bool,
+        pageCount: Int,
+        isStampEditorOpen: Bool
+    ) -> Bool {
+        enabled && pageCount > 1 && !isStampEditorOpen
+    }
+
     static func initialIndex(
         pageCount: Int,
         twoPageSpread: Bool,

@@ -42,12 +42,12 @@ struct ReaderView: View {
     @State private var stampsTask: Task<Void, Never>?
 
     enum StampEditorRoute: Identifiable {
-        case new(x: Double, y: Double)
+        case new(page: Int, x: Double, y: Double)
         case edit(Stamp)
 
         var id: String {
             switch self {
-            case .new(let x, let y): return "new-\(x)-\(y)"
+            case .new(let page, let x, let y): return "new-\(page)-\(x)-\(y)"
             case .edit(let stamp): return "edit-\(stamp.id)"
             }
         }
@@ -226,6 +226,9 @@ struct ReaderView: View {
             restartAutoAdvance()
         }
         .onChange(of: autoAdvanceEnabled) { _, _ in
+            restartAutoAdvance()
+        }
+        .onChange(of: stampEditor != nil) { _, _ in
             restartAutoAdvance()
         }
         .onChange(of: autoAdvanceSeconds) { _, newValue in
@@ -534,7 +537,7 @@ struct ReaderView: View {
                     stamps: (showStamps && !twoPageSpread) ? currentStamps : [],
                     addStampMode: addStampMode && !twoPageSpread,
                     onAddStamp: { x, y in
-                        stampEditor = .new(x: x, y: y)
+                        stampEditor = .new(page: pageIndex + 1, x: x, y: y)
                     },
                     onSelectStamp: { stamp in
                         stampEditor = .edit(stamp)
@@ -731,12 +734,11 @@ struct ReaderView: View {
 
     private func commitStampEdit(route editorRoute: StampEditorRoute, content: String) {
         guard let profile = currentProfile else { return }
-        let page = pageIndex + 1
 
         Task {
             do {
                 switch editorRoute {
-                case .new(let x, let y):
+                case .new(let page, let x, let y):
                     let position = Stamp.positionString(x: x, y: y)
                     try await appModel.archives.addStamp(
                         profile: profile,
@@ -872,8 +874,11 @@ struct ReaderView: View {
         timerTask = nil
         countdownRemaining = nil
 
-        guard autoAdvanceEnabled else { return }
-        guard pages.count > 1 else { return }
+        guard ReaderNavigation.shouldRunAutoAdvance(
+            enabled: autoAdvanceEnabled,
+            pageCount: pages.count,
+            isStampEditorOpen: stampEditor != nil
+        ) else { return }
 
         // If we're already at the final page or spread, stop auto-advance.
         guard canGoNext else {
@@ -891,6 +896,11 @@ struct ReaderView: View {
                 if Task.isCancelled { return }
                 remaining -= 1
                 countdownRemaining = remaining
+            }
+
+            guard stampEditor == nil else {
+                countdownRemaining = nil
+                return
             }
 
             // The page may have changed during the countdown. Recheck the same
