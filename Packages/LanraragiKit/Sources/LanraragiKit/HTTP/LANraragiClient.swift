@@ -220,24 +220,11 @@ public final class LANraragiClient: Sendable {
         if let arg, !arg.isEmpty {
             items.append(URLQueryItem(name: "arg", value: arg))
         }
-        let formBody = makeFormBody(items)
-
-        do {
-            let data = try await postData(
-                path: "/api/plugins/queue",
-                body: formBody
-            )
-            return try parseQueuedPluginJob(from: data)
-        } catch let lrrError as LANraragiError {
-            // Some servers only expose GET on this endpoint; retain a compatibility fallback.
-            switch lrrError {
-            case .httpStatus(let code, _) where code == 404 || code == 405:
-                let data = try await getData(path: "/api/plugins/queue", queryItems: items)
-                return try parseQueuedPluginJob(from: data)
-            default:
-                throw lrrError
-            }
-        }
+        let data = try await postData(
+            path: "/api/plugins/queue",
+            body: makeFormBody(items)
+        )
+        return try parseQueuedPluginJob(from: data)
     }
 
     public func runPlugin(pluginID: String, arcid: String, arg: String? = nil) async throws -> String {
