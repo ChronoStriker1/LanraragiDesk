@@ -509,16 +509,12 @@ private struct PairCompareView: View {
             activeInlineEditorSide = nil
             metaA = nil
             metaB = nil
-            do {
-                async let a = archives.metadata(profile: profile, arcid: pair.arcidA)
-                async let b = archives.metadata(profile: profile, arcid: pair.arcidB)
-                let (loadedA, loadedB) = try await (a, b)
-                guard !Task.isCancelled else { return }
-                metaA = loadedA
-                metaB = loadedB
-            } catch {
-                // Ignore; the compare UI still works with IDs only.
-            }
+            async let a = try? archives.metadata(profile: profile, arcid: pair.arcidA)
+            async let b = try? archives.metadata(profile: profile, arcid: pair.arcidB)
+            let (loadedA, loadedB) = await (a, b)
+            guard !Task.isCancelled else { return }
+            metaA = loadedA
+            metaB = loadedB
         }
         .onChange(of: pagesScrollMinY) { _, v in
             if isInlineEditorVisible {

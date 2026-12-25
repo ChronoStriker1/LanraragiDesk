@@ -763,16 +763,18 @@ struct LibraryView: View {
         case .completed:
             appModel.selection.add(selectable)
             appModel.activity.add(.init(kind: .action, title: "Selected all results", detail: "\(selectable.count) archives"))
-        case .partialFailure:
+        case .partialFailure, .alreadyLoading:
             if !selectable.isEmpty {
                 appModel.selection.add(selectable)
             }
             appModel.activity.add(.init(
                 kind: .warning,
                 title: "Partially selected results",
-                detail: "\(selectable.count) archives loaded before failure"
+                detail: result.outcome == .partialFailure
+                    ? "\(selectable.count) archives loaded before failure"
+                    : "\(selectable.count) archives loaded so far"
             ))
-        case .alreadyLoading, .cancelledOrStale:
+        case .cancelledOrStale:
             break
         }
     }
