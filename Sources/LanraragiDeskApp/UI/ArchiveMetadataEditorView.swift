@@ -997,27 +997,6 @@ private enum MetadataTagFormatter {
         let items: [Item]
     }
 
-    private static let humanDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f
-    }()
-
-    private static let dateOnlyParsers: [DateFormatter] = {
-        func make(_ format: String) -> DateFormatter {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.timeZone = TimeZone(secondsFromGMT: 0)
-            f.dateFormat = format
-            return f
-        }
-        return [
-            make("yyyy-MM-dd"),
-            make("yyyy/MM/dd"),
-        ]
-    }()
-
     static func grouped(tags: String) -> [Group] {
         let items = sortedItems(from: tags)
         let grouped = Dictionary(grouping: items) { groupKey(namespace: $0.namespace) }
@@ -1086,8 +1065,8 @@ private enum MetadataTagFormatter {
         guard !canonicalToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         let display: String
-        if isDateNamespace(namespace), let d = parseDateValue(value) {
-            display = "\(namespace):\(humanDateFormatter.string(from: d))"
+        if isDateNamespace(namespace), let formatted = TagParsing.formatDateTagValue(value) {
+            display = "\(namespace):\(formatted)"
         } else {
             display = canonicalToken
         }
@@ -1116,29 +1095,6 @@ private enum MetadataTagFormatter {
     private static func isDateNamespace(_ namespace: String) -> Bool {
         let ns = namespace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return ns == "date_added" || ns == "dateadded" || ns == "date"
-    }
-
-    private static func parseDateValue(_ value: String) -> Date? {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: .init(charactersIn: "\"'"))
-
-        if let rawNum = Int64(trimmed) {
-            let seconds: TimeInterval
-            if rawNum > 1_000_000_000_000 {
-                seconds = TimeInterval(rawNum) / 1000.0
-            } else {
-                seconds = TimeInterval(rawNum)
-            }
-            return Date(timeIntervalSince1970: seconds)
-        }
-
-        for f in dateOnlyParsers {
-            if let d = f.date(from: trimmed) {
-                return d
-            }
-        }
-
-        return nil
     }
 }
 

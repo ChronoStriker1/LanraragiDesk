@@ -56,20 +56,13 @@ struct HoverTagCloud: View {
         var token: String
     }
 
-    private static let humanDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f
-    }()
-
     private var groups: [(namespace: String, items: [TagItem])] {
         let parsed: [TagItem] = TagParsing.tokens(tags)
             .map { tok in
                 let (ns, v) = TagParsing.splitNamespace(tok)
                 let display: String
-                if TagParsing.isDateNamespace(ns), let d = TagParsing.parseDateValue(v) {
-                    display = "\(ns):\(Self.humanDateFormatter.string(from: d))"
+                if TagParsing.isDateNamespace(ns), let formatted = TagParsing.formatDateTagValue(v) {
+                    display = "\(ns):\(formatted)"
                 } else {
                     display = tok
                 }

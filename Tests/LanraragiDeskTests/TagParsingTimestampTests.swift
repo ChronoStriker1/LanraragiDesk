@@ -31,4 +31,22 @@ final class TagParsingTimestampTests: XCTestCase {
         let date = try XCTUnwrap(TagParsing.parseDateAddedTag("date_added:-1"))
         XCTAssertEqual(date.timeIntervalSince1970, -1, accuracy: 0.001)
     }
+
+    func testDateOnlyTagFormatsCalendarDayWithoutWestOfUTCShift() throws {
+        let newYork = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let enUS = Locale(identifier: "en_US_POSIX")
+
+        XCTAssertEqual(
+            TagParsing.formatDateTagValue("2024-01-05", timeZone: newYork, locale: enUS),
+            "Jan 5, 2024"
+        )
+        XCTAssertEqual(
+            TagParsing.formatDateTagValue("2024/01/05", timeZone: newYork, locale: enUS),
+            "Jan 5, 2024"
+        )
+        XCTAssertEqual(
+            TagParsing.formatDateTagValue("1704412800", timeZone: newYork, locale: enUS),
+            "Jan 4, 2024"
+        )
+    }
 }

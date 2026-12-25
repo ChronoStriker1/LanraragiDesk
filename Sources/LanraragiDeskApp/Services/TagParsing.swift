@@ -37,8 +37,12 @@ enum TagParsing {
         return n == "date_added" || n == "dateadded" || n == "date"
     }
 
-    /// Parses a date tag value: unix seconds or milliseconds, or `yyyy-MM-dd`/`yyyy/MM/dd`.
-    static func parseDateValue(_ v: String) -> Date? {
+    struct ParsedDateValue: Equatable {
+        let date: Date
+        let isDateOnly: Bool
+    }
+
+    static func parseDateTagValue(_ v: String) -> ParsedDateValue? {
         let value = v.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: .init(charactersIn: "\"'"))
 
@@ -49,16 +53,35 @@ enum TagParsing {
             } else {
                 seconds = TimeInterval(rawNum)
             }
-            return Date(timeIntervalSince1970: seconds)
+            return ParsedDateValue(date: Date(timeIntervalSince1970: seconds), isDateOnly: false)
         }
 
         for f in dateOnlyParsers {
             if let d = f.date(from: value) {
-                return d
+                return ParsedDateValue(date: d, isDateOnly: true)
             }
         }
 
         return nil
+    }
+
+    static func formatDateTagValue(
+        _ v: String,
+        timeZone: TimeZone = .current,
+        locale: Locale = .current
+    ) -> String? {
+        guard let parsed = parseDateTagValue(v) else { return nil }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        formatter.locale = locale
+        formatter.timeZone = parsed.isDateOnly ? TimeZone(secondsFromGMT: 0) : timeZone
+        return formatter.string(from: parsed.date)
+    }
+
+    /// Parses a date tag value: unix seconds or milliseconds, or `yyyy-MM-dd`/`yyyy/MM/dd`.
+    static func parseDateValue(_ v: String) -> Date? {
+        parseDateTagValue(v)?.date
     }
 
     /// Finds the first parseable `date_added`/`dateadded`/`date` tag.
