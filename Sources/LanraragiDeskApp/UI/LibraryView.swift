@@ -876,11 +876,20 @@ struct LibraryView: View {
 
     private func queueSuggestionRefresh() {
         suggestionTask?.cancel()
+        let draft = queryDraft
+        let info = currentTokenInfo(draft)
+        let q = info.lookupPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            tagSuggestions = []
+            tagSuggestionStatusText = nil
+            tagSuggestionsLoading = false
+            return
+        }
         suggestionTask = Task {
             // Light debounce so fast typing doesn't spam filtering.
             try? await Task.sleep(nanoseconds: 150_000_000)
             if Task.isCancelled { return }
-            await refreshSuggestions()
+            await refreshSuggestions(for: draft)
         }
     }
 
@@ -1037,25 +1046,30 @@ struct LibraryView: View {
         )
     }
 
-    private func refreshSuggestions() async {
-        await MainActor.run {
-            tagSuggestionsLoading = true
-            tagSuggestionStatusText = nil
-        }
-        let info = currentTokenInfo(queryDraft)
+    private func refreshSuggestions(for expectedDraft: String) async {
+        guard !Task.isCancelled, queryDraft == expectedDraft else { return }
+        let info = currentTokenInfo(expectedDraft)
         let q = info.lookupPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
         let minChars = 1
         guard q.count >= minChars else {
-            await MainActor.run { tagSuggestions = [] }
-            await MainActor.run { tagSuggestionsLoading = false }
+            await MainActor.run {
+                tagSuggestions = []
+                tagSuggestionsLoading = false
+            }
             return
+        }
+        await MainActor.run {
+            tagSuggestionsLoading = true
+            tagSuggestionStatusText = nil
         }
 
         let settings = AppSettings.tagSuggestionSettings()
 
         let sugg = await appModel.tagSuggestions.suggestions(profile: profile, settings: settings, prefix: q, limit: 20)
         let err = await appModel.tagSuggestions.lastError(profile: profile)
+        guard !Task.isCancelled else { return }
         await MainActor.run {
+            guard !Task.isCancelled, queryDraft == expectedDraft else { return }
             tagSuggestions = sugg
             tagSuggestionStatusText = err
             tagSuggestionsLoading = false
