@@ -77,15 +77,11 @@ final class PluginMetadataSupportTests: XCTestCase {
         )
     }
 
-    func testParsePatchExtractsRecursivelyNestedAndEncodedPayload() {
-        let response = #"{"result":{"plugin_result":[{"ignored":true},{"data":"{\"metadata\":{\"title\":\"  New title  \",\"summary\":\" Summary \"}}"}]}}"#
+    func testDirectResultIgnoresNonContractNestedPayloads() {
+        let response = #"{"result":{"plugin_result":[{"data":"{\"metadata\":{\"title\":\"Should not guess\"}}"}]}}"#
 
-        let patch = PluginMetadataSupport.parsePatch(from: response)
-
-        XCTAssertEqual(
-            patch,
-            PluginMetadataPatch(title: "New title", tags: nil, summary: "Summary")
-        )
+        XCTAssertEqual(PluginMetadataSupport.directResult(from: response), .noChanges)
+        XCTAssertNil(PluginMetadataSupport.parsePatch(from: response))
     }
 
     func testParsePatchFormatsArrayNumberAndBooleanScalars() {

@@ -63,25 +63,17 @@ public enum PluginMetadataSupport {
     public static func directResult(from response: String) -> DirectPluginMetadataResult {
         guard
             let data = response.data(using: .utf8),
-            let object = try? JSONSerialization.jsonObject(with: data)
+            let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         else {
             return .noChanges
         }
 
-        if let dict = object as? [String: Any] {
-            if isFailureStatus(dict["success"]) {
-                return .failed(message: normalized(scalarString(dict["error"])))
-            }
-            if dict["success"] == nil,
-               let resultDict = dict["result"] as? [String: Any],
-               isFailureStatus(resultDict["success"]) {
-                return .failed(message: normalized(scalarString(resultDict["error"])) ?? normalized(scalarString(dict["error"])))
-            }
+        if isFailureStatus(dict["success"]) {
+            return .failed(message: normalized(scalarString(dict["error"])))
         }
 
-        guard let payload = extractPayload(from: object) else {
-            if let dict = object as? [String: Any],
-               dict["success"] == nil,
+        guard let payload = dict["data"] as? [String: Any] else {
+            if dict["success"] == nil,
                let error = normalized(scalarString(dict["error"])) {
                 return .failed(message: error)
             }
@@ -246,40 +238,6 @@ public enum PluginMetadataSupport {
         let normalizedTags = tags.isEmpty ? nil : tags
         guard title != nil || summary != nil || normalizedTags != nil else { return nil }
         return PluginMetadataPatch(title: title, tags: normalizedTags, summary: summary)
-    }
-
-    private static func extractPayload(from value: Any) -> [String: Any]? {
-        if let dictionary = value as? [String: Any] {
-            if let nested = dictionary["data"], let payload = extractPayload(from: nested) {
-                return payload
-            }
-            for key in ["result", "metadata", "plugin_data", "plugin_result"] {
-                if let nested = dictionary[key], let payload = extractPayload(from: nested) {
-                    return payload
-                }
-            }
-            if ["title", "summary", "new_tags", "tags"].contains(where: { dictionary[$0] != nil }) {
-                return dictionary
-            }
-        }
-
-        if let array = value as? [Any] {
-            for element in array {
-                if let payload = extractPayload(from: element) {
-                    return payload
-                }
-            }
-        }
-
-        if let string = value as? String {
-            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let data = trimmed.data(using: .utf8),
-               let nested = try? JSONSerialization.jsonObject(with: data) {
-                return extractPayload(from: nested)
-            }
-        }
-
-        return nil
     }
 
     private static func normalizedTagsForComparison(_ tags: String) -> String {
