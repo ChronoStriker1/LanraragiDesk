@@ -50,8 +50,6 @@ public final class IndexStore: @unchecked Sendable {
     private var db: OpaquePointer?
 
     private var stmtUpsertFingerprint: OpaquePointer?
-    private var stmtGetLastStart: OpaquePointer?
-    private var stmtSetLastStart: OpaquePointer?
     private var stmtSelectScanFingerprints: OpaquePointer?
     private var stmtSelectNotDuplicates: OpaquePointer?
     private var stmtSelectNotDuplicatePair: OpaquePointer?
@@ -80,18 +78,6 @@ public final class IndexStore: @unchecked Sendable {
               aspect_ratio = excluded.aspect_ratio,
               thumb_checksum = excluded.thumb_checksum,
               updated_at = excluded.updated_at;
-            """)
-
-            stmtGetLastStart = try Self.prepare(opened, sql: """
-            SELECT last_start FROM index_state WHERE profile_id = ?;
-            """)
-
-            stmtSetLastStart = try Self.prepare(opened, sql: """
-            INSERT INTO index_state(profile_id, last_start, last_indexed_at)
-            VALUES(?, ?, ?)
-            ON CONFLICT(profile_id) DO UPDATE SET
-              last_start = excluded.last_start,
-              last_indexed_at = excluded.last_indexed_at;
             """)
 
             stmtSelectScanFingerprints = try Self.prepare(opened, sql: """
@@ -143,8 +129,6 @@ public final class IndexStore: @unchecked Sendable {
         queue.sync {
             [
                 stmtUpsertFingerprint,
-                stmtGetLastStart,
-                stmtSetLastStart,
                 stmtSelectScanFingerprints,
                 stmtSelectNotDuplicates,
                 stmtSelectNotDuplicatePair,
@@ -220,42 +204,6 @@ public final class IndexStore: @unchecked Sendable {
                 try? Self.exec(db, "ROLLBACK;")
                 throw error
             }
-        }
-    }
-
-    public func getLastStart(profileID: UUID) throws -> Int {
-        try queue.sync {
-            guard let db, let stmtGetLastStart else { throw IndexStoreError.notOpen }
-            sqlite3_reset(stmtGetLastStart)
-            sqlite3_clear_bindings(stmtGetLastStart)
-            defer { sqlite3_reset(stmtGetLastStart) }
-
-            try bindText(stmtGetLastStart, index: 1, value: profileID.uuidString)
-
-            let rc = sqlite3_step(stmtGetLastStart)
-            if rc == SQLITE_ROW {
-                return Int(sqlite3_column_int(stmtGetLastStart, 0))
-            }
-            if rc == SQLITE_DONE {
-                return 0
-            }
-            throw IndexStoreError.sqlite(rc: rc, message: Self.errorMessage(db))
-        }
-    }
-
-    public func setLastStart(profileID: UUID, lastStart: Int) throws {
-        try queue.sync {
-            guard let db, let stmtSetLastStart else { throw IndexStoreError.notOpen }
-            sqlite3_reset(stmtSetLastStart)
-            sqlite3_clear_bindings(stmtSetLastStart)
-
-            let now = Int64(Date().timeIntervalSince1970)
-
-            try bindText(stmtSetLastStart, index: 1, value: profileID.uuidString)
-            sqlite3_bind_int(stmtSetLastStart, 2, Int32(lastStart))
-            sqlite3_bind_int64(stmtSetLastStart, 3, now)
-
-            try stepDone(stmtSetLastStart, db: db)
         }
     }
 
@@ -365,10 +313,9 @@ public final class IndexStore: @unchecked Sendable {
         }
     }
 
-    /// `createdAt` is milliseconds since the Unix epoch (unlike `profiles`/`index_state`,
-    /// which store seconds). Callers passing an explicit value must use milliseconds.
-    /// Returns the stored row. If the pair already exists, its original timestamp is
-    /// retained and returned to match `ON CONFLICT DO NOTHING` semantics.
+    /// `createdAt` is milliseconds since the Unix epoch. Callers passing an explicit value
+    /// must use milliseconds. Returns the stored row. If the pair already exists, its original
+    /// timestamp is retained and returned to match `ON CONFLICT DO NOTHING` semantics.
     @discardableResult
     public func addNotDuplicatePair(
         profileID: UUID,
@@ -460,7 +407,6 @@ public final class IndexStore: @unchecked Sendable {
         try queue.sync {
             guard let db else { throw IndexStoreError.notOpen }
             try execForProfile(db, sql: "DELETE FROM fingerprints WHERE profile_id = ?;", profileID: profileID)
-            try execForProfile(db, sql: "DELETE FROM index_state WHERE profile_id = ?;", profileID: profileID)
             // Best-effort: shrink WAL after large deletes.
             try? Self.exec(db, "PRAGMA wal_checkpoint(TRUNCATE);")
         }
@@ -567,14 +513,6 @@ public final class IndexStore: @unchecked Sendable {
           arcid_b TEXT NOT NULL,
           created_at INTEGER NOT NULL,
           PRIMARY KEY(profile_id, arcid_a, arcid_b)
-        );
-        """)
-
-        try exec(db, """
-        CREATE TABLE IF NOT EXISTS index_state (
-          profile_id TEXT PRIMARY KEY,
-          last_start INTEGER NOT NULL,
-          last_indexed_at INTEGER NOT NULL
         );
         """)
 

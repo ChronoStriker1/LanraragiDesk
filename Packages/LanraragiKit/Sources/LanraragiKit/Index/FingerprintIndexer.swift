@@ -111,7 +111,6 @@ public struct FingerprintIndexer {
             }
 
             start += page.data.count
-            try store.setLastStart(profileID: profileID, lastStart: start)
 
             if start >= total {
                 break
