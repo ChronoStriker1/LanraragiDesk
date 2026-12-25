@@ -60,4 +60,14 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
             }
         }
     }
+
+    func testPluginsRejectsUnexpectedObjectShape() {
+        XCTAssertThrowsError(
+            try LANraragiClient.decodePluginsResponse(from: Data(#"{"error":"server error"}"#.utf8))
+        ) { error in
+            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
+                return XCTFail("Expected decoding error, got \(error)")
+            }
+        }
+    }
 }

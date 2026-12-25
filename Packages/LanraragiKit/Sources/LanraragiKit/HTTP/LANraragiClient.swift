@@ -299,19 +299,28 @@ public final class LANraragiClient: Sendable {
     }
 
     public func listPlugins(type: String = "metadata") async throws -> [PluginInfo] {
-        let obj: Any
+        let data: Data
         do {
-            let data = try await getData(path: "/api/plugins/\(type)")
-            obj = try JSONSerialization.jsonObject(with: data)
+            data = try await getData(path: "/api/plugins/\(type)")
         } catch let error as LANraragiError {
             // Backward-compat fallback if a server exposes /api/plugins without a type segment.
             switch error {
             case .httpStatus(let code, _) where code == 404:
-                let data = try await getData(path: "/api/plugins")
-                obj = try JSONSerialization.jsonObject(with: data)
+                data = try await getData(path: "/api/plugins")
             default:
                 throw error
             }
+        }
+
+        return try Self.decodePluginsResponse(from: data)
+    }
+
+    static func decodePluginsResponse(from data: Data) throws -> [PluginInfo] {
+        let obj: Any
+        do {
+            obj = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw LANraragiError.decoding(error)
         }
 
         // Common shapes:
@@ -321,13 +330,11 @@ public final class LANraragiClient: Sendable {
         if let arr = obj as? [Any] {
             return parsePluginsArray(arr)
         }
-        if let dict = obj as? [String: Any] {
-            if let arr = dict["plugins"] as? [Any] {
-                return parsePluginsArray(arr)
-            }
+        if let dict = obj as? [String: Any], let arr = dict["plugins"] as? [Any] {
+            return parsePluginsArray(arr)
         }
 
-        return []
+        throw decodingFailure("Expected a plugin array or object with a plugins array.")
     }
 
     private static func parseCategoriesArray(_ arr: [Any]) -> [Category] {
@@ -1078,7 +1085,7 @@ public final class LANraragiClient: Sendable {
         }
     }
 
-    private func parsePluginsArray(_ arr: [Any]) -> [PluginInfo] {
+    private static func parsePluginsArray(_ arr: [Any]) -> [PluginInfo] {
         var out: [PluginInfo] = []
         out.reserveCapacity(arr.count)
 
@@ -1111,7 +1118,7 @@ public final class LANraragiClient: Sendable {
         return out
     }
 
-    private func parsePluginParameters(_ raw: Any?) -> [PluginInfo.Parameter] {
+    private static func parsePluginParameters(_ raw: Any?) -> [PluginInfo.Parameter] {
         if let arr = raw as? [Any] {
             return arr.enumerated().compactMap { idx, item in
                 if let dict = item as? [String: Any] {
@@ -1171,7 +1178,7 @@ public final class LANraragiClient: Sendable {
         return []
     }
 
-    private func stringValue(_ value: Any?) -> String? {
+    private static func stringValue(_ value: Any?) -> String? {
         guard let value else { return nil }
         if let s = value as? String { return s }
         if let b = value as? Bool { return b ? "true" : "false" }
