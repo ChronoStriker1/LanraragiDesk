@@ -284,8 +284,8 @@ private struct NotMatchRow: View {
         .contextMenu {
             Button("Remove “Not a match”…", role: .destructive) { onRemove() }
             Divider()
-            Button("Copy Left ID") { NSPasteboard.general.setString(pair.arcidA, forType: .string) }
-            Button("Copy Right ID") { NSPasteboard.general.setString(pair.arcidB, forType: .string) }
+            Button("Copy Left ID") { NotMatchesView.copyToPasteboard(pair.arcidA) }
+            Button("Copy Right ID") { NotMatchesView.copyToPasteboard(pair.arcidB) }
         }
     }
 
@@ -313,4 +313,12 @@ private enum NotMatchColumnLayout {
     static let archiveWidth: CGFloat = 190
     static let actionWidth: CGFloat = 96
     static let minimumTableWidth = createdWidth + (archiveWidth * 2) + actionWidth + (spacing * 3)
+}
+
+extension NotMatchesView {
+    @discardableResult
+    static func copyToPasteboard(_ value: String, pasteboard: NSPasteboard = .general) -> Bool {
+        pasteboard.clearContents()
+        return pasteboard.setString(value, forType: .string)
+    }
 }

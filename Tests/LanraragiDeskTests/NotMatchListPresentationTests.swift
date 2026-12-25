@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import LanraragiKit
 @testable import LanraragiDesk
@@ -89,6 +90,21 @@ final class NotMatchListPresentationTests: XCTestCase {
             results(sortColumn: .rightArchiveID, ascending: false).map(\.arcidB),
             ["zeta-30", "gamma-20", "delta-10"]
         )
+    }
+
+    func testCopyToPasteboardClearsContentsAndWritesString() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        pasteboard.clearContents()
+        pasteboard.setString("previous", forType: .string)
+        let beforeCount = pasteboard.changeCount
+
+        let ok = NotMatchesView.copyToPasteboard("arc-left-123", pasteboard: pasteboard)
+
+        XCTAssertTrue(ok)
+        XCTAssertGreaterThan(pasteboard.changeCount, beforeCount)
+        XCTAssertEqual(pasteboard.string(forType: .string), "arc-left-123")
     }
 
     private func results(
