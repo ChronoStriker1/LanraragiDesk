@@ -88,6 +88,19 @@ enum BatchQueryCompiler {
         var isEmpty: Bool { filter.isEmpty && categoryID.isEmpty && !newOnly && !untaggedOnly }
     }
 
+    static func validationMessage(for conditions: [BatchQueryCondition]) -> String? {
+        if conditions.filter({ $0.type == .serverCategory }).count > 1 {
+            return "Only one LNR Category condition is supported per search."
+        }
+        return nil
+    }
+
+    static func canSubmit(_ conditions: [BatchQueryCondition]) -> Bool {
+        conditions.allSatisfy(\.isValid)
+            && validationMessage(for: conditions) == nil
+            && !compile(conditions).isEmpty
+    }
+
     static func compile(_ conditions: [BatchQueryCondition]) -> CompiledQuery {
         var filterParts: [String] = []
         var categoryID = ""

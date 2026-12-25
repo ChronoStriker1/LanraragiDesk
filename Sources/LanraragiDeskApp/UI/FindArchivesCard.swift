@@ -31,11 +31,19 @@ struct FindArchivesCard: View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach($conditions) { $condition in
+                    let hasOtherCategory = conditions.contains { $0.id != condition.id && $0.type == .serverCategory }
                     ConditionRowView(
                         condition: $condition,
                         categories: categories,
+                        hasOtherCategoryCondition: hasOtherCategory,
                         onRemove: { conditions.removeAll { $0.id == condition.id } }
                     )
+                }
+
+                if let queryValidationError = BatchQueryCompiler.validationMessage(for: conditions) {
+                    Text(queryValidationError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
 
                 Text("Namespace checks match any value in that namespace. Exact checks match one complete namespace:value tag. Multiple conditions are combined with AND.")
@@ -273,7 +281,7 @@ struct FindArchivesCard: View {
     }
 
     private var canSubmitQuery: Bool {
-        conditions.allSatisfy(\.isValid) && !BatchQueryCompiler.compile(conditions).isEmpty
+        BatchQueryCompiler.canSubmit(conditions)
     }
 
     private func applyMainPageSearch(_ kind: MainPageCarouselKind) {
@@ -379,6 +387,7 @@ struct FindArchivesCard: View {
 private struct ConditionRowView: View {
     @Binding var condition: BatchQueryCondition
     let categories: [LanraragiKit.Category]
+    let hasOtherCategoryCondition: Bool
     let onRemove: () -> Void
 
     var body: some View {
@@ -386,7 +395,9 @@ private struct ConditionRowView: View {
             HStack(spacing: 8) {
                 Picker("Type", selection: $condition.type) {
                     ForEach(BatchQueryCondition.ConditionType.allCases, id: \.self) { type in
-                        Text(type.label).tag(type)
+                        Text(type.label)
+                            .tag(type)
+                            .disabled(type == .serverCategory && hasOtherCategoryCondition)
                     }
                 }
                 .pickerStyle(.menu)

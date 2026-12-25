@@ -85,6 +85,24 @@ final class BatchQueryCompilerTests: XCTestCase {
         XCTAssertFalse(compiled.isEmpty)
     }
 
+    func testDuplicateCategoryConditionsCannotBeSubmitted() {
+        let duplicateCategories = [
+            BatchQueryCondition(type: .serverCategory, categoryID: "CAT_A"),
+            BatchQueryCondition(type: .serverCategory, categoryID: "CAT_B")
+        ]
+
+        XCTAssertNotNil(BatchQueryCompiler.validationMessage(for: duplicateCategories))
+        XCTAssertFalse(BatchQueryCompiler.canSubmit(duplicateCategories))
+
+        let singleCategory = [
+            BatchQueryCondition(type: .serverCategory, categoryID: "CAT_A"),
+            BatchQueryCondition(type: .newOnly)
+        ]
+
+        XCTAssertNil(BatchQueryCompiler.validationMessage(for: singleCategory))
+        XCTAssertTrue(BatchQueryCompiler.canSubmit(singleCategory))
+    }
+
     func testLegacySavedEqualsConditionKeepsItsRawValueAndGainsExactSemantics() throws {
         let json = #"{"id":"76BB9738-47AD-4B2A-B058-91EB34F9A0C2","type":"tagEquals","namespace":"artist","value":"wada rco","categoryID":""}"#
         let condition = try JSONDecoder().decode(BatchQueryCondition.self, from: Data(json.utf8))
