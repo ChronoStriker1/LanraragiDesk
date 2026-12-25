@@ -105,6 +105,22 @@ final class PairPagesStateTests: XCTestCase {
         XCTAssertTrue(state.pagesA.isEmpty)
         XCTAssertTrue(state.pagesB.isEmpty)
     }
+
+    func testNextPairSkipsSubsequentPairsRemovedByDeletingArchive() {
+        let ab = DuplicateScanResult.Pair(arcidA: "A", arcidB: "B", reason: .exactCover)
+        let ac = DuplicateScanResult.Pair(arcidA: "A", arcidB: "C", reason: .exactCover)
+        let de = DuplicateScanResult.Pair(arcidA: "D", arcidB: "E", reason: .exactCover)
+        let ordered = [ab, ac, de]
+
+        XCTAssertEqual(
+            PairReviewNavigation.nextPair(after: ab, in: ordered, excludingArcid: "A"),
+            de
+        )
+        XCTAssertEqual(
+            PairReviewNavigation.nextPair(after: ab, in: ordered, excludingArcid: nil),
+            ac
+        )
+    }
 }
 
 private actor GatedPagesProbe {

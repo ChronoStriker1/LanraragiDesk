@@ -3,6 +3,27 @@ import ImageIO
 import SwiftUI
 import LanraragiKit
 
+enum PairReviewNavigation {
+    static func nextPair(
+        after pair: DuplicateScanResult.Pair,
+        in ordered: [DuplicateScanResult.Pair],
+        excludingArcid: String? = nil
+    ) -> DuplicateScanResult.Pair? {
+        guard let idx = ordered.firstIndex(of: pair) else { return nil }
+        var nextIdx = ordered.index(after: idx)
+        while nextIdx < ordered.endIndex {
+            let candidate = ordered[nextIdx]
+            if let excluded = excludingArcid,
+               candidate.arcidA == excluded || candidate.arcidB == excluded {
+                nextIdx = ordered.index(after: nextIdx)
+                continue
+            }
+            return candidate
+        }
+        return nil
+    }
+}
+
 private enum ReviewLayout {
     static let pairCoverSize = CGSize(width: 112, height: 144)
     static let pairListWidth: CGFloat = 112 * 2
@@ -248,11 +269,12 @@ struct PairReviewView: View {
         return out
     }
 
-    private func nextPair(after pair: DuplicateScanResult.Pair) -> DuplicateScanResult.Pair? {
-        let ordered = orderedPairsForNavigation()
-        guard let idx = ordered.firstIndex(of: pair) else { return nil }
-        let nextIdx = ordered.index(after: idx)
-        return nextIdx < ordered.endIndex ? ordered[nextIdx] : nil
+    private func nextPair(after pair: DuplicateScanResult.Pair, excludingArcid: String? = nil) -> DuplicateScanResult.Pair? {
+        PairReviewNavigation.nextPair(
+            after: pair,
+            in: orderedPairsForNavigation(),
+            excludingArcid: excludingArcid
+        )
     }
 
     private var pairDetail: some View {
@@ -300,7 +322,7 @@ struct PairReviewView: View {
         }
 
         let p = selection
-        let next = nextPair(after: p)
+        let orderedSnapshot = ordered
         return AnyView(
             PairCompareView(
                 profile: profile,
@@ -315,8 +337,12 @@ struct PairReviewView: View {
                 onCoverUpdated: { arcid in
                     coverReloadByArcid[arcid, default: 0] &+= 1
                 },
-                goNext: {
-                    self.selection = next
+                goNext: { deletedArcid in
+                    self.selection = PairReviewNavigation.nextPair(
+                        after: p,
+                        in: orderedSnapshot,
+                        excludingArcid: deletedArcid
+                    )
                 }
             )
             .debugFrameNumber(3)
@@ -407,7 +433,7 @@ private struct PairCompareView: View {
     let deleteArchive: (String) async throws -> Void
     let reportError: (String?) -> Void
     let onCoverUpdated: (String) -> Void
-    let goNext: () -> Void
+    let goNext: (String?) -> Void
 
     private enum InlineEditorSide {
         case left
@@ -490,7 +516,7 @@ private struct PairCompareView: View {
                             await MainActor.run {
                                 reportError(nil)
                                 // Move forward after destructive actions; the deleted archive is removed from the results list.
-                                goNext()
+                                goNext(arcid)
                             }
                         } catch {
                             reportError("Delete failed: \(error)")
@@ -561,7 +587,7 @@ private struct PairCompareView: View {
                         },
                         onNotMatch: {
                             markNotDuplicate(pair)
-                            goNext()
+                            goNext(nil)
                         },
                         onDelete: { confirmDeleteArcid = pair.arcidA }
                     )
@@ -596,7 +622,7 @@ private struct PairCompareView: View {
                         },
                         onNotMatch: {
                             markNotDuplicate(pair)
-                            goNext()
+                            goNext(nil)
                         },
                         onDelete: { confirmDeleteArcid = pair.arcidB }
                     )
@@ -650,7 +676,7 @@ private struct PairCompareView: View {
                     reportError(nil)
                     isInlineEditorVisible = false
                     activeInlineEditorSide = nil
-                    goNext()
+                    goNext(deletingArcid)
                 }
             },
             onCancel: {
