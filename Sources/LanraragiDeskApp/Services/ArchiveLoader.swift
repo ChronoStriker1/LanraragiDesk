@@ -76,16 +76,7 @@ struct ArchiveLoaderFetchOverrides: Sendable {
 }
 
 actor ArchiveLoader {
-    enum ArchiveLoaderError: Error {
-        case missingAPIKey
-    }
-
-    typealias CredentialLoader = @Sendable (UUID) throws -> String?
-
     private let limiter = AsyncLimiter(limit: 4)
-
-    private var apiKeyByProfileID: [UUID: String?] = [:]
-    private var clientByProfileID: [UUID: LANraragiClient] = [:]
 
     private var metaCache: [ArchiveLoaderResourceKey: ArchiveMetadata] = [:]
     private var metaInflight = ArchiveLoaderInFlightRegistry<ArchiveLoaderResourceKey, ArchiveMetadata>()
@@ -99,16 +90,9 @@ actor ArchiveLoader {
 
     private let maxCachedBytes = 8 * 1024 * 1024
     private let fetchOverrides: ArchiveLoaderFetchOverrides?
-    private let credentialLoader: CredentialLoader
 
-    init(
-        fetchOverrides: ArchiveLoaderFetchOverrides? = nil,
-        credentialLoader: @escaping CredentialLoader = { profileID in
-            try KeychainService.getString(account: "apiKey.\(profileID.uuidString)")
-        }
-    ) {
+    init(fetchOverrides: ArchiveLoaderFetchOverrides? = nil) {
         self.fetchOverrides = fetchOverrides
-        self.credentialLoader = credentialLoader
         bytesCache.totalCostLimit = 512 * 1024 * 1024 // ~512MB
     }
 
@@ -127,8 +111,8 @@ actor ArchiveLoader {
                 try await metadataOverride(arcid)
             }
         } else {
-            let client = try makeClient(profile: profile)
             fetchMetadata = {
+                let client = try await LANraragiClientProvider.shared.client(for: profile)
                 // Tankoubons have no /api/archives metadata; synthesize it from the tank object.
                 if LANraragiID.isTankoubon(arcid) {
                     let tank = try await client.getTankoubon(id: arcid)
@@ -192,7 +176,7 @@ actor ArchiveLoader {
                 try await updateOverride(arcid, title, tags, summary)
             }
         } else {
-            let client = try makeClient(profile: profile)
+            let client = try await LANraragiClientProvider.shared.client(for: profile)
             try await limiter.withPermit {
                 try await client.updateArchiveMetadata(arcid: arcid, title: title, tags: tags, summary: summary)
             }
@@ -208,7 +192,7 @@ actor ArchiveLoader {
         arcid: String,
         page: Int? = nil
     ) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.updateArchiveThumbnail(arcid: arcid, page: page)
         }
@@ -218,7 +202,7 @@ actor ArchiveLoader {
         profile: Profile,
         kind: MainPageCarouselKind
     ) async throws -> [ArchiveMetadata] {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         let resp = try await limiter.withPermit {
             try await client.randomSearch(
                 count: 8,
@@ -230,7 +214,7 @@ actor ArchiveLoader {
     }
 
     func deleteArchive(profile: Profile, arcid: String) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         do {
             try await limiter.withPermit {
                 try await client.deleteArchive(arcid: arcid)
@@ -249,19 +233,22 @@ actor ArchiveLoader {
         }
 
         let fetchArchiveFiles: @Sendable (Bool) async throws -> ArchiveFilesResponse
-        let makeAbsoluteURL: @Sendable (String) throws -> URL
+        let makeAbsoluteURL: @Sendable (String) async throws -> URL
         if let fetchOverrides {
             fetchArchiveFiles = { force in
                 try await fetchOverrides.archiveFiles(arcid, force)
             }
-            makeAbsoluteURL = fetchOverrides.absoluteURL
+            makeAbsoluteURL = { rawURL in
+                try fetchOverrides.absoluteURL(rawURL)
+            }
         } else {
-            let client = try makeClient(profile: profile)
             fetchArchiveFiles = { force in
-                try await client.getArchiveFiles(arcid: arcid, force: force)
+                let client = try await LANraragiClientProvider.shared.client(for: profile)
+                return try await client.getArchiveFiles(arcid: arcid, force: force)
             }
             makeAbsoluteURL = { rawURL in
-                try client.makeAbsoluteURL(from: rawURL)
+                let client = try await LANraragiClientProvider.shared.client(for: profile)
+                return try client.makeAbsoluteURL(from: rawURL)
             }
         }
         let task = Task<[URL], Error> {
@@ -283,7 +270,7 @@ actor ArchiveLoader {
                 var out: [URL] = []
                 out.reserveCapacity(resp.pages.count)
                 for s in resp.pages {
-                    out.append(try makeAbsoluteURL(s))
+                    out.append(try await makeAbsoluteURL(s))
                 }
                 return out
             }
@@ -323,9 +310,9 @@ actor ArchiveLoader {
                 try await bytesOverride(url)
             }
         } else {
-            let client = try makeClient(profile: profile)
             fetchBytes = {
-                try await client.fetchBytes(url: url)
+                let client = try await LANraragiClientProvider.shared.client(for: profile)
+                return try await client.fetchBytes(url: url)
             }
         }
         let task = Task<Data, Error> {
@@ -353,7 +340,7 @@ actor ArchiveLoader {
     // MARK: - Tankoubons
 
     func listTankoubons(profile: Profile) async throws -> [Tankoubon] {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         return try await limiter.withPermit {
             try await client.listTankoubons().result
         }
@@ -361,7 +348,7 @@ actor ArchiveLoader {
 
     @discardableResult
     func createTankoubon(profile: Profile, name: String) async throws -> String {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         let id = try await limiter.withPermit {
             try await client.createTankoubon(name: name)
         }
@@ -370,7 +357,7 @@ actor ArchiveLoader {
     }
 
     func tankoubonWithArchiveMetadata(profile: Profile, tankID: String) async throws -> Tankoubon {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         return try await limiter.withPermit {
             try await client.getTankoubonFull(id: tankID).result
         }
@@ -384,7 +371,7 @@ actor ArchiveLoader {
         summary: String? = nil,
         tags: String? = nil
     ) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.updateTankoubon(
                 id: tankID,
@@ -398,7 +385,7 @@ actor ArchiveLoader {
     }
 
     func deleteTankoubon(profile: Profile, tankID: String) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.deleteTankoubon(id: tankID)
         }
@@ -406,7 +393,7 @@ actor ArchiveLoader {
     }
 
     func addArchiveToTankoubon(profile: Profile, tankID: String, arcid: String) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.addArchiveToTankoubon(tankID: tankID, arcid: arcid)
         }
@@ -414,7 +401,7 @@ actor ArchiveLoader {
     }
 
     func removeArchiveFromTankoubon(profile: Profile, tankID: String, arcid: String) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.removeArchiveFromTankoubon(tankID: tankID, arcid: arcid)
         }
@@ -424,14 +411,14 @@ actor ArchiveLoader {
     // MARK: - Stamps
 
     func stampedPages(profile: Profile, arcid: String) async throws -> [Int] {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         return try await limiter.withPermit {
             try await client.getStampedPages(arcid: arcid)
         }
     }
 
     func stamps(profile: Profile, arcid: String, page: Int) async throws -> [Stamp] {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         return try await limiter.withPermit {
             try await client.getStamps(arcid: arcid, page: page)
         }
@@ -439,31 +426,29 @@ actor ArchiveLoader {
 
     @discardableResult
     func addStamp(profile: Profile, arcid: String, page: Int, content: String, position: String) async throws -> String {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         return try await limiter.withPermit {
             try await client.addStamp(arcid: arcid, page: page, content: content, position: position)
         }
     }
 
     func updateStamp(profile: Profile, stampID: String, content: String) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.updateStamp(id: stampID, content: content)
         }
     }
 
     func deleteStamp(profile: Profile, stampID: String) async throws {
-        let client = try makeClient(profile: profile)
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
         try await limiter.withPermit {
             try await client.deleteStamp(id: stampID)
         }
     }
 
-    /// Drops the cached client, API key, and all derived caches for a profile.
+    /// Drops derived caches and cancels in-flight work for a profile.
     /// Call after the profile's base URL or API key changes.
     func invalidateClient(profileID: UUID) {
-        apiKeyByProfileID[profileID] = nil
-        clientByProfileID[profileID] = nil
         metaCache = metaCache.filter { $0.key.profileID != profileID }
         pagesCache = pagesCache.filter { $0.key.profileID != profileID }
         for key in bytesCacheKeysByProfileID.removeValue(forKey: profileID) ?? [] {
@@ -485,30 +470,6 @@ actor ArchiveLoader {
         let key = ArchiveLoaderResourceKey(profileID: profileID, resource: arcid)
         metaCache[key] = nil
         metaInflight.cancelAndRemoveValue(for: key)
-    }
-
-    func makeClient(profile: Profile) throws -> LANraragiClient {
-        if let cached = clientByProfileID[profile.id] {
-            return cached
-        }
-
-        let apiKeyString: String?
-        if let cached = apiKeyByProfileID[profile.id] {
-            apiKeyString = cached
-        } else {
-            let loaded = try credentialLoader(profile.id)
-            apiKeyString = loaded
-            apiKeyByProfileID[profile.id] = loaded
-        }
-
-        let client = LANraragiClient(configuration: .init(
-            baseURL: profile.baseURL,
-            apiKey: apiKeyString.map(LANraragiAPIKey.init),
-            acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-        ))
-        clientByProfileID[profile.id] = client
-        return client
     }
 
 }

@@ -18,13 +18,6 @@ final class ErrorPresenterTests: XCTestCase {
         )
     }
 
-    func testShortPresentsArchiveLoaderMissingAPIKey() {
-        XCTAssertEqual(
-            ErrorPresenter.short(ArchiveLoader.ArchiveLoaderError.missingAPIKey),
-            "API key missing"
-        )
-    }
-
     func testShortPresentsOpenAINSErrorAndTruncatesLongDescriptions() {
         let shortError = NSError(
             domain: "OpenAITranslationService",

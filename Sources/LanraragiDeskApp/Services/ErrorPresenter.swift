@@ -21,10 +21,6 @@ enum ErrorPresenter {
             return "API key missing"
         }
 
-        if let e = error as? ArchiveLoader.ArchiveLoaderError, e == .missingAPIKey {
-            return "API key missing"
-        }
-
         if let e = error as? KeychainService.KeychainError {
             return "Keychain unavailable (\(e.status))"
         }
