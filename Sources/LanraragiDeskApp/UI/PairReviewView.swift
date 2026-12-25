@@ -1593,6 +1593,7 @@ private struct PageThumbTile: View {
 
     @State private var image: NSImage?
     @State private var fullImage: NSImage?
+    @State private var fullPreviewError: String?
     @State private var errorText: String?
     @State private var hovering: Bool = false
     @State private var resolutionText: String?
@@ -1676,6 +1677,17 @@ private struct PageThumbTile: View {
                     .scaledToFit()
                     .frame(width: 720, height: 920)
                     .padding(10)
+            } else if let fullPreviewError {
+                VStack(spacing: 8) {
+                    Text("Preview failed: \(fullPreviewError)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Retry") {
+                        Task { await loadFullPreview() }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(20)
             } else {
                 ProgressView()
                     .padding(20)
@@ -1689,6 +1701,7 @@ private struct PageThumbTile: View {
             previewLoadOwnership.invalidate()
             image = nil
             fullImage = nil
+            fullPreviewError = nil
             errorText = nil
             resolutionText = nil
             guard let url else { return }
@@ -1724,15 +1737,26 @@ private struct PageThumbTile: View {
 
     private func loadFullPreview() async {
         guard fullImage == nil, let url else { return }
+        fullPreviewError = nil
         let load = previewLoadOwnership.begin()
         do {
             let bytes = try await archives.bytes(profile: profile, url: url)
             let decoded = try await AsyncImageDownsampler.decode(bytes, maxPixelSize: 1600)
             previewLoadOwnership.performIfCurrent(load) {
-                fullImage = decoded.image
+                if let decodedImage = decoded.image {
+                    fullImage = decodedImage
+                    fullPreviewError = nil
+                } else {
+                    fullPreviewError = "Decode failed"
+                }
             }
         } catch {
-            // Ignore preview failures; tiles still work.
+            if Task.isCancelled || ErrorPresenter.isCancellationLike(error) {
+                return
+            }
+            previewLoadOwnership.performIfCurrent(load) {
+                fullPreviewError = ErrorPresenter.short(error)
+            }
         }
     }
 }
