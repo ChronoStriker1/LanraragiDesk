@@ -207,23 +207,21 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         XCTAssertEqual(pluginOnly.summary, "Old Summary")
     }
 
-    @MainActor
     func testQueuedMetadataPatchUsesSelectedBatchApplyMode() {
-        let view = BatchView()
         let patch = PluginMetadataPatch(
             title: "Plugin title",
             tags: "artist:New, LANGUAGE:english, Artist:new",
             summary: "Plugin summary"
         )
 
-        let merged = view.applyPluginPatch(
+        let merged = QueuedPluginPatchApplier.merge(
             patch,
             currentTitle: "Old title",
             currentTags: "artist:Old, language:English, ARTIST:old",
             currentSummary: "Old summary",
             mode: .mergeWithExisting
         )
-        let replaced = view.applyPluginPatch(
+        let replaced = QueuedPluginPatchApplier.merge(
             patch,
             currentTitle: "Old title",
             currentTags: "artist:Old, language:English, ARTIST:old",

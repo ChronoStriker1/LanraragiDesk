@@ -193,11 +193,12 @@ extension BatchView {
                             let metadataResult = completion.metadataResult ?? .missing
                             switch metadataResult {
                             case .patch(let patch):
-                                let applied = try await applyQueuedPluginPatchBatch(
+                                let applied = try await QueuedPluginPatchApplier.apply(
                                     patch,
                                     profile: profile,
                                     arcid: arcid,
-                                    mode: pluginApplyMode
+                                    mode: pluginApplyMode,
+                                    archives: appModel.archives
                                 )
                                 ok += 1
                                 if applied.changed {
@@ -640,48 +641,6 @@ extension BatchView {
         }
     }
 
-    func applyQueuedPluginPatchBatch(
-        _ patch: PluginMetadataPatch,
-        profile: Profile,
-        arcid: String,
-        mode: PluginApplyMode
-    ) async throws -> (before: ArchiveMetadata, after: ArchiveMetadata, changed: Bool) {
-        let current = try await appModel.archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
-        let currentTitle = (current.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let currentTags = PluginMetadataSupport.deduplicatedTags(current.tags ?? "")
-        let currentSummary = (current.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let applied = applyPluginPatch(
-            patch,
-            currentTitle: currentTitle,
-            currentTags: currentTags,
-            currentSummary: currentSummary,
-            mode: mode
-        )
-
-        let currentSignature = PluginMetadataSupport.signature(
-            title: currentTitle,
-            tags: currentTags,
-            summary: currentSummary
-        )
-        let appliedSignature = PluginMetadataSupport.signature(
-            title: applied.title,
-            tags: applied.tags,
-            summary: applied.summary
-        )
-        guard currentSignature != appliedSignature else {
-            return (current, current, false)
-        }
-
-        let updated = try await appModel.archives.updateMetadata(
-            profile: profile,
-            arcid: arcid,
-            title: applied.title,
-            tags: applied.tags,
-            summary: applied.summary
-        )
-        return (current, updated, true)
-    }
-
     func pauseBetweenPluginRuns(
         seconds: Double,
         done: Int,
@@ -711,8 +670,10 @@ extension BatchView {
 
         return runState.pluginCancelRequested || runState.pluginPauseRequested
     }
+}
 
-    func applyPluginPatch(
+enum QueuedPluginPatchApplier {
+    static func merge(
         _ patch: PluginMetadataPatch,
         currentTitle: String,
         currentTags: String,
@@ -735,5 +696,48 @@ extension BatchView {
         }
 
         return (title, tags, summary)
+    }
+
+    static func apply(
+        _ patch: PluginMetadataPatch,
+        profile: Profile,
+        arcid: String,
+        mode: PluginApplyMode,
+        archives: ArchiveLoader
+    ) async throws -> (before: ArchiveMetadata, after: ArchiveMetadata, changed: Bool) {
+        let current = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
+        let currentTitle = (current.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentTags = PluginMetadataSupport.deduplicatedTags(current.tags ?? "")
+        let currentSummary = (current.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let applied = merge(
+            patch,
+            currentTitle: currentTitle,
+            currentTags: currentTags,
+            currentSummary: currentSummary,
+            mode: mode
+        )
+
+        let currentSignature = PluginMetadataSupport.signature(
+            title: currentTitle,
+            tags: currentTags,
+            summary: currentSummary
+        )
+        let appliedSignature = PluginMetadataSupport.signature(
+            title: applied.title,
+            tags: applied.tags,
+            summary: applied.summary
+        )
+        guard currentSignature != appliedSignature else {
+            return (current, current, false)
+        }
+
+        let updated = try await archives.updateMetadata(
+            profile: profile,
+            arcid: arcid,
+            title: applied.title,
+            tags: applied.tags,
+            summary: applied.summary
+        )
+        return (current, updated, true)
     }
 }

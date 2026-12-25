@@ -724,29 +724,15 @@ struct ArchiveMetadataEditorView: View {
         jobID: Int
     ) async {
         do {
-            let current = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
-            let currentTitle = (current.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let currentTags = MetadataTagFormatter.normalizedCSV(from: current.tags ?? "")
-            let currentSummary = (current.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-
-            let updatedTitle = patch.title ?? currentTitle
-            let updatedSummary = patch.summary ?? currentSummary
-            let updatedTags = patch.tags.map {
-                PluginMetadataSupport.mergingTags(existing: currentTags, additions: $0)
-            } ?? currentTags
-
-            let currentSignature = PluginMetadataSupport.signature(
-                title: currentTitle,
-                tags: currentTags,
-                summary: currentSummary
+            let applied = try await QueuedPluginPatchApplier.apply(
+                patch,
+                profile: profile,
+                arcid: arcid,
+                mode: .mergeWithExisting,
+                archives: archives
             )
-            let updatedSignature = PluginMetadataSupport.signature(
-                title: updatedTitle,
-                tags: updatedTags,
-                summary: updatedSummary
-            )
-            guard currentSignature != updatedSignature else {
-                apply(meta: current)
+            guard applied.changed else {
+                apply(meta: applied.before)
                 pluginRunStatus = "Plugin completed. Returned metadata is unchanged."
                 appModel.activity.add(.init(
                     kind: .action,
@@ -756,15 +742,8 @@ struct ArchiveMetadataEditorView: View {
                 return
             }
 
-            let updated = try await archives.updateMetadata(
-                profile: profile,
-                arcid: arcid,
-                title: updatedTitle,
-                tags: updatedTags,
-                summary: updatedSummary
-            )
-            apply(meta: updated)
-            onSaved(updated)
+            apply(meta: applied.after)
+            onSaved(applied.after)
             pluginRunStatus = "Plugin output applied and metadata refreshed."
             appModel.activity.add(.init(
                 kind: .action,

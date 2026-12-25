@@ -463,7 +463,7 @@ struct BatchView: View {
         var tags = originalTags
         var summary = originalSummary
         if let pluginPatch {
-            let applied = applyPluginPatch(
+            let applied = QueuedPluginPatchApplier.merge(
                 pluginPatch,
                 currentTitle: title,
                 currentTags: tags,
