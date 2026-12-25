@@ -222,10 +222,8 @@ struct LibraryView: View {
                     storeListMetadata(updated, for: updated.arcid)
                     metadataEpoch &+= 1
                 },
-                onArchiveDeleted: { arcid in
-                    metaByArcid[arcid] = nil
-                    listRowsCache.removeRow(for: arcid)
-                    refreshLibrary(excluding: arcid)
+                onArchiveDeleted: { _ in
+                    refreshLibrary()
                 }
             )
             .environmentObject(appModel)
@@ -255,9 +253,7 @@ struct LibraryView: View {
                         try await appModel.archives.deleteArchive(profile: profile, arcid: arcid)
                         await appModel.thumbnails.invalidate(profile: profile, arcid: arcid)
                         appModel.selection.remove(arcid)
-                        metaByArcid[arcid] = nil
-                        listRowsCache.removeRow(for: arcid)
-                        refreshLibrary(excluding: arcid)
+                        refreshLibrary()
                         appModel.activity.add(.init(kind: .action, title: "Deleted archive", detail: arcid))
                     } catch {
                         appModel.activity.add(.init(kind: .error, title: "Delete archive failed", detail: "\(arcid)\n\(error)"))
@@ -748,23 +744,9 @@ struct LibraryView: View {
         refreshLibrary(submittingQuery: normalized)
     }
 
-    private func refreshLibrary(
-        excluding excludedArcid: String? = nil,
-        submittingQuery: String? = nil
-    ) {
+    private func refreshLibrary(submittingQuery: String? = nil) {
         metadataEpoch &+= 1
         metaByArcid.removeAll()
-        let visibleArcids: [String]
-        if let excludedArcid {
-            visibleArcids = vm.arcids.filter { $0 != excludedArcid }
-        } else {
-            visibleArcids = vm.arcids
-        }
-        listRowsCache.rebuild(
-            arcids: visibleArcids,
-            metadata: metaByArcid,
-            sortOrder: listSortOrder
-        )
         if let submittingQuery {
             vm.submitSearch(query: submittingQuery, profile: profile)
         } else {
