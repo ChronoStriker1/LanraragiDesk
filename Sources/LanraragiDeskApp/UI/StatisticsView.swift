@@ -7,7 +7,7 @@ struct StatisticsView: View {
     @EnvironmentObject private var appModel: AppModel
     let profile: Profile
 
-    @State private var minWeight: Int = 2
+    @State private var minWeight: Int = AppSettings.tagMinWeight()
     @State private var filterText: String = ""
     @State private var isLoading: Bool = false
     @State private var statusText: String?
@@ -89,6 +89,19 @@ struct StatisticsView: View {
         .debugFrameNumber(1)
     }
 
+    private var minWeightBinding: Binding<Int> {
+        Binding(
+            get: { minWeight },
+            set: { newValue in
+                let clamped = max(0, newValue)
+                guard clamped != minWeight else { return }
+                minWeight = clamped
+                UserDefaults.standard.set(clamped, forKey: AppSettings.tagMinWeightKey)
+                Task { await refresh() }
+            }
+        )
+    }
+
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Statistics")
@@ -97,13 +110,9 @@ struct StatisticsView: View {
 
             Spacer()
 
-            Stepper("Min weight: \(minWeight)", value: $minWeight, in: 0...999)
+            Stepper("Min weight: \(minWeight)", value: minWeightBinding, in: 0...999)
                 .frame(width: 180, alignment: .trailing)
                 .disabled(isLoading)
-                .onChange(of: minWeight) { _, v in
-                    UserDefaults.standard.set(max(0, v), forKey: AppSettings.tagMinWeightKey)
-                    Task { await refresh() }
-                }
 
             TextField("Filter tags…", text: $filterText)
                 .textFieldStyle(.roundedBorder)
