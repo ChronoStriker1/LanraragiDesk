@@ -135,4 +135,33 @@ final class ProcessRunnerTests: XCTestCase {
 
         XCTAssertLessThan(Date().timeIntervalSince(start), 2)
     }
+
+    func testTimeoutHonorsSIGTERMGracePeriodBeforeSIGKILL() async throws {
+        let markerURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ProcessRunnerGrace-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: markerURL) }
+
+        let script = """
+        /bin/sleep 30 &
+        pid=$!
+        trap 'kill $pid 2>/dev/null; /bin/sleep 0.3; printf cleaned > "$1"; exit 0' TERM
+        wait $pid
+        """
+
+        do {
+            _ = try await ProcessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", script, "sh", markerURL.path],
+                timeout: 0.2
+            )
+            XCTFail("Expected process to time out")
+        } catch let error as ProcessRunner.RunnerError {
+            guard case .timedOut = error else {
+                return XCTFail("Expected timedOut, received \(error)")
+            }
+        }
+
+        let marker = try String(contentsOf: markerURL, encoding: .utf8)
+        XCTAssertEqual(marker, "cleaned")
+    }
 }

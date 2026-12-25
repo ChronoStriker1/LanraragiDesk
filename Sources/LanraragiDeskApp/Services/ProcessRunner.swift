@@ -185,7 +185,9 @@ struct ProcessRunner {
                         guard completionBox.resume(throwing: error) else {
                             return try await terminationTask.value
                         }
-                        await terminateIfNeeded(process)
+                        await Task.detached(priority: .utility) {
+                            await terminateIfNeeded(process)
+                        }.value
                         throw error
                     }
                     if let stdinTask {
@@ -206,7 +208,9 @@ struct ProcessRunner {
                                 guard completionBox.resume(throwing: error) else {
                                     return try await terminationTask.value
                                 }
-                                await terminateIfNeeded(process)
+                                await Task.detached(priority: .utility) {
+                                    await terminateIfNeeded(process)
+                                }.value
                                 throw error
                             }
 
