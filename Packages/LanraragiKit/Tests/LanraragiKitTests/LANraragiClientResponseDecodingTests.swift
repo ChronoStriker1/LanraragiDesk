@@ -70,4 +70,26 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
             }
         }
     }
+
+    func testPluginParameterPreservesNumericZeroAndOneDistinctFromBooleans() throws {
+        let json = """
+        [
+          {
+            "id": "demo",
+            "name": "Demo",
+            "parameters": [
+              {"name": "delay", "type": "int", "default_value": 1, "value": 0},
+              {"name": "enabled", "type": "bool", "default_value": true, "value": false}
+            ]
+          }
+        ]
+        """
+        let plugins = try LANraragiClient.decodePluginsResponse(from: Data(json.utf8))
+        let params = try XCTUnwrap(plugins.first?.parameters)
+        XCTAssertEqual(params.count, 2)
+        XCTAssertEqual(params[0].defaultValue, "1")
+        XCTAssertEqual(params[0].value, "0")
+        XCTAssertEqual(params[1].defaultValue, "true")
+        XCTAssertEqual(params[1].value, "false")
+    }
 }

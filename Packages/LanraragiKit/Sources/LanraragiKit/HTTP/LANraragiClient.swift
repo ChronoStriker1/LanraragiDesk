@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 public final class LANraragiClient: Sendable {
@@ -1181,8 +1182,12 @@ public final class LANraragiClient: Sendable {
     private static func stringValue(_ value: Any?) -> String? {
         guard let value else { return nil }
         if let s = value as? String { return s }
-        if let b = value as? Bool { return b ? "true" : "false" }
-        if let n = value as? NSNumber { return n.stringValue }
+        if let n = value as? NSNumber {
+            if CFGetTypeID(n) == CFBooleanGetTypeID() {
+                return n.boolValue ? "true" : "false"
+            }
+            return n.stringValue
+        }
         if let arr = value as? [Any] {
             let parts = arr.compactMap { stringValue($0) }.filter { !$0.isEmpty }
             return parts.isEmpty ? nil : parts.joined(separator: ", ")
