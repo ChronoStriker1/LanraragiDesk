@@ -224,7 +224,7 @@ public final class LANraragiClient: Sendable {
             path: "/api/plugins/queue",
             body: makeFormBody(items)
         )
-        return try parseQueuedPluginJob(from: data)
+        return try Self.decodeQueuedPluginJob(from: data)
     }
 
     public func runPlugin(pluginID: String, arcid: String, arg: String? = nil) async throws -> String {
@@ -849,79 +849,17 @@ public final class LANraragiClient: Sendable {
         return String(describing: value)
     }
 
-    private func parseQueuedPluginJob(from data: Data) throws -> MinionJob {
-        if let job = try? JSONDecoder().decode(MinionJob.self, from: data), job.job > 0 {
-            return job
-        }
-
-        let obj: Any
+    static func decodeQueuedPluginJob(from data: Data) throws -> MinionJob {
+        let job: MinionJob
         do {
-            obj = try JSONSerialization.jsonObject(with: data)
+            job = try JSONDecoder().decode(MinionJob.self, from: data)
         } catch {
             throw LANraragiError.decoding(error)
         }
-
-        if let jobID = findQueuedPluginJobID(in: obj) {
-            return MinionJob(job: jobID)
+        guard job.job > 0 else {
+            throw decodingFailure("Expected a positive plugin queue job id.")
         }
-        let err = NSError(
-            domain: "LANraragiClient",
-            code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "Unable to parse plugin queue job id from response."]
-        )
-        throw LANraragiError.decoding(err)
-    }
-
-    private func findQueuedPluginJobID(in value: Any) -> Int? {
-        if let int = value as? Int {
-            return int > 0 ? int : nil
-        }
-        if let num = value as? NSNumber {
-            if CFGetTypeID(num) == CFBooleanGetTypeID() {
-                return nil
-            }
-            let id = num.intValue
-            return id > 0 ? id : nil
-        }
-        if let str = value as? String {
-            let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let exact = Int(trimmed), exact > 0 {
-                return exact
-            }
-            let pattern = #"(?i)\bjob(?:_id|id)?\D+(\d+)\b"#
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
-               match.numberOfRanges > 1,
-               let range = Range(match.range(at: 1), in: trimmed),
-               let parsed = Int(trimmed[range]),
-               parsed > 0 {
-                return parsed
-            }
-            return nil
-        }
-        if let dict = value as? [String: Any] {
-            let preferredKeys = ["job", "job_id", "jobId", "id"]
-            for key in preferredKeys {
-                if let found = dict[key], let parsed = findQueuedPluginJobID(in: found) {
-                    return parsed
-                }
-            }
-            for nested in dict.values where nested is [Any] || nested is [String: Any] {
-                if let parsed = findQueuedPluginJobID(in: nested) {
-                    return parsed
-                }
-            }
-            return nil
-        }
-        if let arr = value as? [Any] {
-            for item in arr {
-                if let parsed = findQueuedPluginJobID(in: item) {
-                    return parsed
-                }
-            }
-            return nil
-        }
-        return nil
+        return job
     }
 
     func makeFormBody(_ items: [URLQueryItem]) -> Data {

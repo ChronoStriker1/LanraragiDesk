@@ -112,4 +112,22 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         let valid = try JSONDecoder().decode(TankoubonList.self, from: Data(#"{"result":[],"total":0,"filtered":0}"#.utf8))
         XCTAssertTrue(valid.result.isEmpty)
     }
+
+    func testQueuedPluginJobDecodesStrictlyAndRejectsGuessedIDs() throws {
+        let valid = try LANraragiClient.decodeQueuedPluginJob(
+            from: Data(#"{"operation":"queue_plugin","success":1,"job":42}"#.utf8)
+        )
+        XCTAssertEqual(valid, MinionJob(job: 42))
+
+        XCTAssertThrowsError(
+            try LANraragiClient.decodeQueuedPluginJob(from: Data(#"{"error":"Failed job 99","id":5}"#.utf8))
+        ) { error in
+            assertDecodingError(error)
+        }
+        XCTAssertThrowsError(
+            try LANraragiClient.decodeQueuedPluginJob(from: Data(#"{"job":0}"#.utf8))
+        ) { error in
+            assertDecodingError(error)
+        }
+    }
 }
