@@ -415,7 +415,10 @@ struct BatchView: View {
         }
         .onChange(of: pluginArgText) { _, _ in invalidatePreview() }
         .onChange(of: pluginDelayText) { _, _ in invalidatePreview() }
-        .onChange(of: appModel.selectedProfileID) { _, _ in invalidatePreview() }
+        .onChange(of: appModel.selectedProfileID) { _, _ in
+            selectedArchiveNames = [:]
+            invalidatePreview()
+        }
         .onChange(of: previewBeforeQueue) { _, _ in
             if !previewBeforeQueue {
                 invalidatePreview()
@@ -443,18 +446,11 @@ struct BatchView: View {
         selectedNamesTask = Task {
             for arcid in arcids where !Task.isCancelled {
                 if selectedArchiveNames[arcid] != nil { continue }
-                do {
-                    let meta = try await appModel.archives.metadata(profile: profile, arcid: arcid)
+                if let meta = try? await appModel.archives.metadata(profile: profile, arcid: arcid) {
                     let display = archiveDisplayName(metadata: meta, arcid: arcid)
                     await MainActor.run {
                         if appModel.selection.contains(arcid) {
                             selectedArchiveNames[arcid] = display
-                        }
-                    }
-                } catch {
-                    await MainActor.run {
-                        if appModel.selection.contains(arcid) {
-                            selectedArchiveNames[arcid] = arcid
                         }
                     }
                 }
