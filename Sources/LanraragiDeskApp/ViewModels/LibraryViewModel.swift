@@ -252,8 +252,30 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
+    struct LoadAllResult: Equatable, Sendable {
+        enum Outcome: Equatable, Sendable {
+            case completed
+            case partialFailure
+            case alreadyLoading
+            case cancelledOrStale
+        }
+
+        let arcids: [String]
+        let outcome: Outcome
+
+        var selectableArcids: [String] {
+            arcids.filter { !LANraragiID.isTankoubon($0) }
+        }
+    }
+
     func loadAll(profile: Profile) async -> [String] {
-        guard !isLoadingAll else { return arcids }
+        await loadAllWithOutcome(profile: profile).arcids
+    }
+
+    func loadAllWithOutcome(profile: Profile) async -> LoadAllResult {
+        guard !isLoadingAll else {
+            return LoadAllResult(arcids: arcids, outcome: .alreadyLoading)
+        }
 
         let generation: LoadGeneration
         if let existing = loadGeneration, existing.profileID == profile.id {
@@ -267,19 +289,28 @@ final class LibraryViewModel: ObservableObject {
 
         var accumulatedArcids = arcids
         while true {
-            guard !Task.isCancelled else { return accumulatedArcids }
+            guard !Task.isCancelled else {
+                return LoadAllResult(arcids: accumulatedArcids, outcome: .cancelledOrStale)
+            }
 
             switch await loadMore(profile: profile, generationID: generation.id) {
             case .loaded:
-                guard loadGeneration?.id == generation.id else { return accumulatedArcids }
+                guard loadGeneration?.id == generation.id else {
+                    return LoadAllResult(arcids: accumulatedArcids, outcome: .cancelledOrStale)
+                }
                 accumulatedArcids = arcids
             case .reachedEnd:
-                if loadGeneration?.id == generation.id {
-                    accumulatedArcids = arcids
+                guard loadGeneration?.id == generation.id else {
+                    return LoadAllResult(arcids: accumulatedArcids, outcome: .cancelledOrStale)
                 }
-                return accumulatedArcids
-            case .alreadyLoading, .failed, .cancelledOrStale:
-                return accumulatedArcids
+                accumulatedArcids = arcids
+                return LoadAllResult(arcids: accumulatedArcids, outcome: .completed)
+            case .alreadyLoading:
+                return LoadAllResult(arcids: accumulatedArcids, outcome: .alreadyLoading)
+            case .failed:
+                return LoadAllResult(arcids: accumulatedArcids, outcome: .partialFailure)
+            case .cancelledOrStale:
+                return LoadAllResult(arcids: accumulatedArcids, outcome: .cancelledOrStale)
             }
         }
     }

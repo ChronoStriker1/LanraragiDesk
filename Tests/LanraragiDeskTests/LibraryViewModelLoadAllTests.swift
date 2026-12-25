@@ -122,6 +122,28 @@ final class LibraryViewModelLoadAllTests: XCTestCase {
         XCTAssertNil(viewModel.errorText)
     }
 
+    func testLoadAllWithOutcomeFiltersTankoubonIDsAndReportsPartialFailure() async {
+        let completedLoader = ScriptedLoadAllPageLoader(steps: [
+            .page(arcids: ["arc-1", "TANK_1234", "arc-2"], recordsFiltered: 3),
+        ])
+        let completedVM = makeViewModel(loader: completedLoader)
+        let completedResult = await completedVM.loadAllWithOutcome(profile: makeProfile())
+
+        XCTAssertEqual(completedResult.outcome, .completed)
+        XCTAssertEqual(completedResult.arcids, ["arc-1", "TANK_1234", "arc-2"])
+        XCTAssertEqual(completedResult.selectableArcids, ["arc-1", "arc-2"])
+
+        let partialLoader = ScriptedLoadAllPageLoader(steps: [
+            .page(arcids: ["arc-1", "TANK_999"], recordsFiltered: 4),
+            .failure,
+        ])
+        let partialVM = makeViewModel(loader: partialLoader)
+        let partialResult = await partialVM.loadAllWithOutcome(profile: makeProfile())
+
+        XCTAssertEqual(partialResult.outcome, .partialFailure)
+        XCTAssertEqual(partialResult.selectableArcids, ["arc-1"])
+    }
+
     private func makeViewModel(loader: ScriptedLoadAllPageLoader) -> LibraryViewModel {
         LibraryViewModel(pageLoader: { _, request in
             try await loader.load(request: request)

@@ -9,7 +9,7 @@ extension BatchView {
         guard let profile = appModel.selectedProfile else { return }
         let add = parseTags(addTagsText)
         let remove = parseTags(removeTagsText)
-        let arcids = Array(appModel.selection.arcids).sorted()
+        let arcids = appModel.selection.arcids.filter { !LANraragiID.isTankoubon($0) }.sorted()
         if arcids.isEmpty { return }
         if add.isEmpty && remove.isEmpty { return }
 

@@ -757,9 +757,24 @@ struct LibraryView: View {
     }
 
     private func selectAllResults() async {
-        let all = await vm.loadAll(profile: profile)
-        appModel.selection.add(all)
-        appModel.activity.add(.init(kind: .action, title: "Selected all results", detail: "\(all.count) archives"))
+        let result = await vm.loadAllWithOutcome(profile: profile)
+        let selectable = result.selectableArcids
+        switch result.outcome {
+        case .completed:
+            appModel.selection.add(selectable)
+            appModel.activity.add(.init(kind: .action, title: "Selected all results", detail: "\(selectable.count) archives"))
+        case .partialFailure:
+            if !selectable.isEmpty {
+                appModel.selection.add(selectable)
+            }
+            appModel.activity.add(.init(
+                kind: .warning,
+                title: "Partially selected results",
+                detail: "\(selectable.count) archives loaded before failure"
+            ))
+        case .alreadyLoading, .cancelledOrStale:
+            break
+        }
     }
 
     @ViewBuilder
