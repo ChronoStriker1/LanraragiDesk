@@ -400,7 +400,7 @@ struct ArchiveMetadataEditorView: View {
             let clock = ContinuousClock()
             let startedAt = clock.now
             do {
-                let m = try await archives.metadata(profile: profile, arcid: arcid)
+                let m = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
                 reportTiming(
                     .metadataRefresh,
                     startedAt: startedAt,
@@ -459,61 +459,20 @@ struct ArchiveMetadataEditorView: View {
         defer { isLoading = false }
 
         do {
-            // Preserve untouched fields from the latest metadata response so the API always receives
-            // a full metadata payload (title/tags/summary), even when opened with partial initial data.
-            let refreshClock = ContinuousClock()
-            let refreshStartedAt = refreshClock.now
-            let latest: ArchiveMetadata?
-            do {
-                latest = try await archives.metadata(profile: profile, arcid: arcid)
-                reportTiming(
-                    .metadataRefresh,
-                    startedAt: refreshStartedAt,
-                    clock: refreshClock,
-                    outcome: .succeeded
-                )
-            } catch {
-                latest = nil
-                reportTiming(
-                    .metadataRefresh,
-                    startedAt: refreshStartedAt,
-                    clock: refreshClock,
-                    outcome: timingOutcome(for: error)
-                )
-            }
-            let latestTitle = (latest?.title ?? loadedTitle).trimmingCharacters(in: .whitespacesAndNewlines)
-            let latestTags = MetadataTagFormatter.normalizedCSV(from: latest?.tags ?? loadedTags)
-            let latestSummary = (latest?.summary ?? loadedSummary).trimmingCharacters(in: .whitespacesAndNewlines)
-
-            let titleToSend = (editedTitle != loadedTitle) ? editedTitle : latestTitle
-            let tagsToSend = (editedTags != loadedTags) ? editedTags : latestTags
-            let summaryToSend = (editedSummary != loadedSummary) ? editedSummary : latestSummary
-
-            let updateClock = ContinuousClock()
-            let updateStartedAt = updateClock.now
-            let updated: ArchiveMetadata
-            do {
-                updated = try await archives.updateMetadata(
-                    profile: profile,
-                    arcid: arcid,
-                    title: titleToSend,
-                    tags: tagsToSend,
-                    summary: summaryToSend
-                )
-                reportTiming(
-                    .metadataUpdate,
-                    startedAt: updateStartedAt,
-                    clock: updateClock,
-                    outcome: .succeeded
-                )
-            } catch {
-                reportTiming(
-                    .metadataUpdate,
-                    startedAt: updateStartedAt,
-                    clock: updateClock,
-                    outcome: timingOutcome(for: error)
-                )
-                throw error
+            guard let updated = try await ArchiveMetadataEditorSaver.save(
+                profile: profile,
+                arcid: arcid,
+                loadedTitle: loadedTitle,
+                loadedTags: loadedTags,
+                loadedSummary: loadedSummary,
+                editedTitle: editedTitle,
+                editedTags: editedTags,
+                editedSummary: editedSummary,
+                archives: archives,
+                onRequestTiming: onRequestTiming
+            ) else {
+                closeEditor()
+                return
             }
             onSaved(updated)
             appModel.activity.add(.init(kind: .action, title: "Updated metadata", detail: arcid))
@@ -1180,5 +1139,105 @@ private enum MetadataTagFormatter {
         }
 
         return nil
+    }
+}
+
+enum ArchiveMetadataEditorSaver {
+    @MainActor
+    static func save(
+        profile: Profile,
+        arcid: String,
+        loadedTitle: String,
+        loadedTags: String,
+        loadedSummary: String,
+        editedTitle: String,
+        editedTags: String,
+        editedSummary: String,
+        archives: ArchiveLoader,
+        onRequestTiming: (@MainActor (
+            LibraryRequestTimingOperation,
+            Duration,
+            LibraryRequestTimingOutcome
+        ) -> Void)? = nil
+    ) async throws -> ArchiveMetadata? {
+        let trimmedLoadedTitle = loadedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLoadedTags = MetadataTagFormatter.normalizedCSV(from: loadedTags)
+        let trimmedLoadedSummary = loadedSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let trimmedEditedTitle = editedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedEditedTags = MetadataTagFormatter.normalizedCSV(from: editedTags)
+        let trimmedEditedSummary = editedSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let hasChanges =
+            trimmedEditedTitle != trimmedLoadedTitle ||
+            normalizedEditedTags != normalizedLoadedTags ||
+            trimmedEditedSummary != trimmedLoadedSummary
+        if !hasChanges {
+            return nil
+        }
+
+        let refreshClock = ContinuousClock()
+        let refreshStartedAt = refreshClock.now
+        let latest: ArchiveMetadata
+        do {
+            latest = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
+            onRequestTiming?(.metadataRefresh, refreshStartedAt.duration(to: refreshClock.now), .succeeded)
+        } catch {
+            let outcome: LibraryRequestTimingOutcome = (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
+            onRequestTiming?(.metadataRefresh, refreshStartedAt.duration(to: refreshClock.now), outcome)
+            throw error
+        }
+
+        let latestTitle = (latest.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let latestSummary = (latest.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let titleToSend = (trimmedEditedTitle != trimmedLoadedTitle) ? trimmedEditedTitle : latestTitle
+        let summaryToSend = (trimmedEditedSummary != trimmedLoadedSummary) ? trimmedEditedSummary : latestSummary
+        let tagsToSend = mergedTags(
+            loaded: normalizedLoadedTags,
+            edited: normalizedEditedTags,
+            latestRaw: latest.tags ?? ""
+        )
+
+        let updateClock = ContinuousClock()
+        let updateStartedAt = updateClock.now
+        do {
+            let updated = try await archives.updateMetadata(
+                profile: profile,
+                arcid: arcid,
+                title: titleToSend,
+                tags: tagsToSend,
+                summary: summaryToSend
+            )
+            onRequestTiming?(.metadataUpdate, updateStartedAt.duration(to: updateClock.now), .succeeded)
+            return updated
+        } catch {
+            let outcome: LibraryRequestTimingOutcome = (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
+            onRequestTiming?(.metadataUpdate, updateStartedAt.duration(to: updateClock.now), outcome)
+            throw error
+        }
+    }
+
+    static func mergedTags(loaded: String, edited: String, latestRaw: String) -> String {
+        if edited == loaded {
+            return latestRaw
+        }
+
+        let loadedTokens = TagParsing.tokens(loaded)
+        let editedTokens = TagParsing.tokens(edited)
+        let loadedLower = Set(loadedTokens.map { $0.lowercased() })
+        let editedLower = Set(editedTokens.map { $0.lowercased() })
+        let addedTokens = editedTokens.filter { !loadedLower.contains($0.lowercased()) }
+        let removedLower = loadedLower.subtracting(editedLower)
+
+        if addedTokens.isEmpty && removedLower.isEmpty {
+            return MetadataTagFormatter.normalizedCSV(from: latestRaw)
+        }
+
+        var merged = TagParsing.tokens(latestRaw).filter { !removedLower.contains($0.lowercased()) }
+        var seenLower = Set(merged.map { $0.lowercased() })
+        for token in addedTokens where seenLower.insert(token.lowercased()).inserted {
+            merged.append(token)
+        }
+        return MetadataTagFormatter.normalizedCSV(from: merged.joined(separator: ", "))
     }
 }

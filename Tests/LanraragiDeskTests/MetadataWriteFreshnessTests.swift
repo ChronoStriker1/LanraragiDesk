@@ -79,6 +79,128 @@ final class MetadataWriteFreshnessTests: XCTestCase {
         let writes = await server.writes
         XCTAssertTrue(writes.isEmpty)
     }
+
+    func testMetadataEditorTitleEditPreservesNewerServerTagsAndSummary() async throws {
+        let server = StubMetadataServer(initial: [
+            "arc-2": ArchiveMetadata(
+                arcid: "arc-2",
+                title: "Initial Title",
+                tags: "tag:a",
+                summary: "Initial Summary"
+            )
+        ])
+        let loader = server.makeLoader()
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+
+        let loaded = try await loader.metadata(profile: profile, arcid: "arc-2")
+
+        await server.setMetadata(
+            ArchiveMetadata(
+                arcid: "arc-2",
+                title: "Initial Title",
+                tags: "tag:a, tag:b",
+                summary: "Server Summary"
+            )
+        )
+
+        let updated = try await ArchiveMetadataEditorSaver.save(
+            profile: profile,
+            arcid: "arc-2",
+            loadedTitle: loaded.title ?? "",
+            loadedTags: loaded.tags ?? "",
+            loadedSummary: loaded.summary ?? "",
+            editedTitle: "Edited Title",
+            editedTags: loaded.tags ?? "",
+            editedSummary: loaded.summary ?? "",
+            archives: loader
+        )
+
+        XCTAssertEqual(updated?.title, "Edited Title")
+        XCTAssertEqual(updated?.tags, "tag:a, tag:b")
+        XCTAssertEqual(updated?.summary, "Server Summary")
+
+        let writes = await server.writes
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes[0].title, "Edited Title")
+        XCTAssertEqual(writes[0].tags, "tag:a, tag:b")
+        XCTAssertEqual(writes[0].summary, "Server Summary")
+    }
+
+    func testMetadataEditorTagEditAppliesOnlyUserAdditionsAndRemovalsOntoFreshServerTags() async throws {
+        let server = StubMetadataServer(initial: [
+            "arc-3": ArchiveMetadata(
+                arcid: "arc-3",
+                title: "Title",
+                tags: "tag:a, tag:old",
+                summary: "Summary"
+            )
+        ])
+        let loader = server.makeLoader()
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+
+        let loaded = try await loader.metadata(profile: profile, arcid: "arc-3")
+
+        await server.setMetadata(
+            ArchiveMetadata(
+                arcid: "arc-3",
+                title: "Title",
+                tags: "tag:a, tag:old, artist:new",
+                summary: "Summary"
+            )
+        )
+
+        let updated = try await ArchiveMetadataEditorSaver.save(
+            profile: profile,
+            arcid: "arc-3",
+            loadedTitle: loaded.title ?? "",
+            loadedTags: loaded.tags ?? "",
+            loadedSummary: loaded.summary ?? "",
+            editedTitle: "Title",
+            editedTags: "tag:a, tag:c",
+            editedSummary: "Summary",
+            archives: loader
+        )
+
+        XCTAssertEqual(updated?.tags, "tag:a, tag:c, artist:new")
+        let writes = await server.writes
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes[0].tags, "tag:a, tag:c, artist:new")
+    }
+
+    func testMetadataEditorAbortsSaveWhenFreshFetchFails() async throws {
+        let server = StubMetadataServer(initial: [
+            "arc-4": ArchiveMetadata(
+                arcid: "arc-4",
+                title: "Cached Title",
+                tags: "tag:a",
+                summary: "Cached Summary"
+            )
+        ])
+        let loader = server.makeLoader()
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+
+        let loaded = try await loader.metadata(profile: profile, arcid: "arc-4")
+        await server.setFetchError(StubServerError.offline)
+
+        do {
+            _ = try await ArchiveMetadataEditorSaver.save(
+                profile: profile,
+                arcid: "arc-4",
+                loadedTitle: loaded.title ?? "",
+                loadedTags: loaded.tags ?? "",
+                loadedSummary: loaded.summary ?? "",
+                editedTitle: "Edited Title",
+                editedTags: loaded.tags ?? "",
+                editedSummary: loaded.summary ?? "",
+                archives: loader
+            )
+            XCTFail("Expected save to abort when refresh fails")
+        } catch StubServerError.offline {
+        }
+
+        let writes = await server.writes
+        XCTAssertTrue(writes.isEmpty)
+    }
 }
 
 private enum StubServerError: Error {
