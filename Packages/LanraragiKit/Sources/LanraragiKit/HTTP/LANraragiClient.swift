@@ -190,30 +190,13 @@ public final class LANraragiClient: Sendable {
         try await getJSON(path: "/api/categories")
     }
 
-    public func listPlugins(type: String = "metadata") async throws -> [PluginInfo] {
-        let data: Data
-        do {
-            data = try await getData(path: "/api/plugins/\(type)")
-        } catch let error as LANraragiError {
-            // Backward-compat fallback if a server exposes /api/plugins without a type segment.
-            switch error {
-            case .httpStatus(let code, _) where code == 404:
-                data = try await getData(path: "/api/plugins")
-            default:
-                throw error
-            }
-        }
-
+    public func listPlugins() async throws -> [PluginInfo] {
+        let data = try await getData(path: "/api/plugins/metadata")
         return try Self.decodePluginsResponse(from: data)
     }
 
     static func decodePluginsResponse(from data: Data) throws -> [PluginInfo] {
-        let obj: Any
-        do {
-            obj = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw LANraragiError.decoding(error)
-        }
+        let obj = try decodeJSONObject(from: data)
 
         // Common shapes:
         // - ["pluginA", "pluginB"]
