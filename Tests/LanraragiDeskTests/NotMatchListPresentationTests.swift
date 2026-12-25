@@ -113,8 +113,9 @@ final class NotMatchListPresentationTests: XCTestCase {
         let vm = DuplicateScanViewModel(indexDBURLProvider: { throw StoreFailure.locked })
         let pair = DuplicateScanResult.Pair(arcidA: "a", arcidB: "b", reason: .exactCover)
 
-        vm.markNotDuplicate(profile: profile, pair: pair)
+        let message = vm.markNotDuplicate(profile: profile, pair: pair)
 
+        XCTAssertEqual(message?.hasPrefix("Failed to save exclusion: "), true)
         if case .failed = vm.status {
             XCTFail("Saving an exclusion must not overwrite scan status with .failed")
         }
@@ -142,7 +143,7 @@ final class NotMatchListPresentationTests: XCTestCase {
             excludedSameTankoubon: 0,
             durationSeconds: 0.1
         )
-        vm.setResultForTesting(DuplicateScanResult(groups: [["a", "b"]], pairs: [pair], stats: stats))
+        vm.result = DuplicateScanResult(groups: [["a", "b"]], pairs: [pair], stats: stats)
 
         vm.markNotDuplicate(profile: profile, pair: pair)
 

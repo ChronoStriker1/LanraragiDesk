@@ -38,7 +38,7 @@ struct PairReviewView: View {
     let thumbnails: ThumbnailLoader
     let archives: ArchiveLoader
 
-    let markNotDuplicate: (DuplicateScanResult.Pair) -> Void
+    let markNotDuplicate: (DuplicateScanResult.Pair) -> String?
     let deleteArchive: (String) async throws -> Void
 
     @State private var selection: DuplicateScanResult.Pair?
@@ -244,8 +244,8 @@ struct PairReviewView: View {
             coverReloadB: coverReloadToken(for: p.arcidB),
             markNotDuplicate: { pair in
                 let next = nextPair(after: pair)
-                markNotDuplicate(pair)
-                selection = next
+                errorText = markNotDuplicate(pair)
+                if errorText == nil { selection = next }
             }
         )
         .padding(.vertical, 2)
@@ -429,7 +429,7 @@ private struct PairCompareView: View {
     let pair: DuplicateScanResult.Pair
     let thumbnails: ThumbnailLoader
     let archives: ArchiveLoader
-    let markNotDuplicate: (DuplicateScanResult.Pair) -> Void
+    let markNotDuplicate: (DuplicateScanResult.Pair) -> String?
     let deleteArchive: (String) async throws -> Void
     let reportError: (String?) -> Void
     let onCoverUpdated: (String) -> Void
@@ -585,10 +585,7 @@ private struct PairCompareView: View {
                             activeInlineEditorSide = .left
                             isInlineEditorVisible = true
                         },
-                        onNotMatch: {
-                            markNotDuplicate(pair)
-                            goNext(nil)
-                        },
+                        onNotMatch: { markNotMatchAndAdvance() },
                         onDelete: { confirmDeleteArcid = pair.arcidA }
                     )
                     .id(pair.arcidA)
@@ -620,10 +617,7 @@ private struct PairCompareView: View {
                             activeInlineEditorSide = .right
                             isInlineEditorVisible = true
                         },
-                        onNotMatch: {
-                            markNotDuplicate(pair)
-                            goNext(nil)
-                        },
+                        onNotMatch: { markNotMatchAndAdvance() },
                         onDelete: { confirmDeleteArcid = pair.arcidB }
                     )
                     .id(pair.arcidB)
@@ -639,6 +633,14 @@ private struct PairCompareView: View {
             }
         }
         .animation(.snappy(duration: 0.2), value: isInlineEditorVisible)
+    }
+
+    private func markNotMatchAndAdvance() {
+        if let message = markNotDuplicate(pair) {
+            reportError(message)
+        } else {
+            goNext(nil)
+        }
     }
 
     private func openReader(_ arcid: String) {

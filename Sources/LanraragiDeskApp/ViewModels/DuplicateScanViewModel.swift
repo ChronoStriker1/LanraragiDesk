@@ -17,7 +17,7 @@ final class DuplicateScanViewModel: ObservableObject {
     }
 
     @Published private(set) var status: Status = .idle
-    @Published private(set) var result: DuplicateScanResult?
+    @Published var result: DuplicateScanResult?
     @Published private(set) var resultRevision: Int = 0
     @Published private(set) var notMatches: [IndexStore.NotDuplicatePair] = []
     @Published private(set) var notMatchRefreshMessage: String?
@@ -207,11 +207,8 @@ final class DuplicateScanViewModel: ObservableObject {
         }
     }
 
-    func setResultForTesting(_ scanResult: DuplicateScanResult?) {
-        result = scanResult
-    }
-
-    func markNotDuplicate(profile: Profile, pair: DuplicateScanResult.Pair) {
+    @discardableResult
+    func markNotDuplicate(profile: Profile, pair: DuplicateScanResult.Pair) -> String? {
         // Persist immediately so future scans won't show this again.
         let storedPair: IndexStore.NotDuplicatePair
         do {
@@ -222,9 +219,10 @@ final class DuplicateScanViewModel: ObservableObject {
                 arcidB: pair.arcidB
             )
         } catch {
-            notMatchRefreshError = "Failed to save exclusion: \(ErrorPresenter.short(error))"
+            let message = "Failed to save exclusion: \(ErrorPresenter.short(error))"
+            notMatchRefreshError = message
             log(.error, "Failed to save Not a match pair", detail: "\(pair.arcidA) • \(pair.arcidB)\n\(error)")
-            return
+            return message
         }
 
         // Keep the Manage tab list fresh; newest decision should appear first.
@@ -244,6 +242,7 @@ final class DuplicateScanViewModel: ObservableObject {
         }
 
         log(.action, "Marked Not a match", detail: "\(pair.arcidA) • \(pair.arcidB)")
+        return nil
     }
 
     func clearNotDuplicateDecisions(profile: Profile) {
