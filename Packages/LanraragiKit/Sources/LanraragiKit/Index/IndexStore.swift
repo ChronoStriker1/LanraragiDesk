@@ -49,7 +49,6 @@ public final class IndexStore: @unchecked Sendable {
 
     private var db: OpaquePointer?
 
-    private var stmtUpsertProfile: OpaquePointer?
     private var stmtUpsertFingerprint: OpaquePointer?
     private var stmtGetLastStart: OpaquePointer?
     private var stmtSetLastStart: OpaquePointer?
@@ -72,15 +71,6 @@ public final class IndexStore: @unchecked Sendable {
 
             try Self.migrate(db: opened)
             try Self.configure(db: opened)
-
-            stmtUpsertProfile = try Self.prepare(opened, sql: """
-            INSERT INTO profiles(profile_id, base_url, lang, updated_at)
-            VALUES(?, ?, ?, ?)
-            ON CONFLICT(profile_id) DO UPDATE SET
-              base_url = excluded.base_url,
-              lang = excluded.lang,
-              updated_at = excluded.updated_at;
-            """)
 
             stmtUpsertFingerprint = try Self.prepare(opened, sql: """
             INSERT INTO fingerprints(profile_id, arcid, kind, crop, hash64, aspect_ratio, thumb_checksum, updated_at)
@@ -152,7 +142,6 @@ public final class IndexStore: @unchecked Sendable {
     deinit {
         queue.sync {
             [
-                stmtUpsertProfile,
                 stmtUpsertFingerprint,
                 stmtGetLastStart,
                 stmtSetLastStart,
@@ -175,23 +164,6 @@ public final class IndexStore: @unchecked Sendable {
                 sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_PASSIVE, nil, nil)
                 sqlite3_close(db)
             }
-        }
-    }
-
-    public func upsertProfile(profileID: UUID, baseURL: URL, language: String) throws {
-        try queue.sync {
-            guard let db, let stmtUpsertProfile else { throw IndexStoreError.notOpen }
-            sqlite3_reset(stmtUpsertProfile)
-            sqlite3_clear_bindings(stmtUpsertProfile)
-
-            let now = Int64(Date().timeIntervalSince1970)
-
-            try bindText(stmtUpsertProfile, index: 1, value: profileID.uuidString)
-            try bindText(stmtUpsertProfile, index: 2, value: baseURL.absoluteString)
-            try bindText(stmtUpsertProfile, index: 3, value: language)
-            sqlite3_bind_int64(stmtUpsertProfile, 4, now)
-
-            try stepDone(stmtUpsertProfile, db: db)
         }
     }
 
@@ -574,15 +546,6 @@ public final class IndexStore: @unchecked Sendable {
     }
 
     private static func migrate(db: OpaquePointer) throws {
-        try exec(db, """
-        CREATE TABLE IF NOT EXISTS profiles (
-          profile_id TEXT PRIMARY KEY,
-          base_url TEXT NOT NULL,
-          lang TEXT NOT NULL,
-          updated_at INTEGER NOT NULL
-        );
-        """)
-
         try exec(db, """
         CREATE TABLE IF NOT EXISTS fingerprints (
           profile_id TEXT NOT NULL,

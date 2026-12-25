@@ -138,8 +138,6 @@ final class DuplicateScanViewModel: ObservableObject {
                     profileID: profile.id,
                     client: client,
                     store: store,
-                    baseURL: profile.baseURL,
-                    language: profile.language,
                     progress: { [weak self] p in
                         Task { @MainActor in
                             guard let self, self.runID == rid else { return }

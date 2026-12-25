@@ -28,12 +28,8 @@ public struct FingerprintIndexer {
         profileID: UUID,
         client: LANraragiClient,
         store: IndexStore,
-        baseURL: URL,
-        language: String,
         progress: @escaping @Sendable (IndexerProgress) -> Void
     ) async throws {
-        try store.upsertProfile(profileID: profileID, baseURL: baseURL, language: language)
-
         let counters = Counters()
         let ticker = ProgressTicker(minInterval: .milliseconds(500))
         let limiter = AsyncLimiter(limit: 4)
