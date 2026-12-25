@@ -40,12 +40,3 @@ public struct RandomArchiveSearch: Decodable, Sendable, Equatable {
         recordsTotal = LossyInt.decode(from: c, forKey: .recordsTotal) ?? data.count
     }
 }
-
-private enum LossyInt {
-    static func decode<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) -> Int? {
-        if let i = try? c.decode(Int.self, forKey: key) { return i }
-        if let s = try? c.decode(String.self, forKey: key), let i = Int(s) { return i }
-        if let d = try? c.decode(Double.self, forKey: key) { return Int(d) }
-        return nil
-    }
-}

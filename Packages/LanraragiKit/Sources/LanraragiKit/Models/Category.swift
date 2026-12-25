@@ -25,20 +25,3 @@ public struct Category: Decodable, Sendable, Equatable, Hashable {
     }
 }
 
-private enum LossyBool {
-    static func decode<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) -> Bool? {
-        if let b = try? c.decode(Bool.self, forKey: key) { return b }
-        if let s = try? c.decode(String.self, forKey: key) {
-            switch s.lowercased() {
-            case "true", "1", "yes": return true
-            case "false", "0", "no": return false
-            default: return nil
-            }
-        }
-        if let i = try? c.decode(Int.self, forKey: key) {
-            return i != 0
-        }
-        return nil
-    }
-}
-

@@ -313,8 +313,7 @@ private actor StubMetadataServer {
             title: title,
             tags: tags,
             summary: summary,
-            pagecount: existing?.pagecount,
-            progress: existing?.progress
+            pagecount: existing?.pagecount
         )
     }
 

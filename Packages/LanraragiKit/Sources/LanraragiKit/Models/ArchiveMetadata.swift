@@ -9,11 +9,8 @@ public struct ArchiveMetadata: Decodable, Sendable, Equatable {
     public var size: Int?
     public var filename: String?
     public var fileExtension: String?
-    public var category: String?
     public var isnew: Bool?
     public var dateAdded: Date?
-    public var progress: Int?
-    public var lastreadtime: Int?
 
     public init(
         arcid: String,
@@ -24,11 +21,8 @@ public struct ArchiveMetadata: Decodable, Sendable, Equatable {
         size: Int? = nil,
         filename: String? = nil,
         fileExtension: String? = nil,
-        category: String? = nil,
         isnew: Bool? = nil,
-        dateAdded: Date? = nil,
-        progress: Int? = nil,
-        lastreadtime: Int? = nil
+        dateAdded: Date? = nil
     ) {
         self.arcid = arcid
         self.title = title
@@ -38,11 +32,8 @@ public struct ArchiveMetadata: Decodable, Sendable, Equatable {
         self.size = size
         self.filename = filename
         self.fileExtension = fileExtension
-        self.category = category
         self.isnew = isnew
         self.dateAdded = dateAdded
-        self.progress = progress
-        self.lastreadtime = lastreadtime
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -54,11 +45,8 @@ public struct ArchiveMetadata: Decodable, Sendable, Equatable {
         case size
         case filename
         case `extension`
-        case category
         case isnew
         case date_added
-        case progress
-        case lastreadtime
     }
 
     public init(from decoder: Decoder) throws {
@@ -70,12 +58,9 @@ public struct ArchiveMetadata: Decodable, Sendable, Equatable {
         summary = try? c.decode(String.self, forKey: .summary)
         filename = try? c.decode(String.self, forKey: .filename)
         fileExtension = try? c.decode(String.self, forKey: .extension)
-        category = try? c.decode(String.self, forKey: .category)
 
         pagecount = LossyInt.decode(from: c, forKey: .pagecount)
         size = LossyInt.decode(from: c, forKey: .size)
-        progress = LossyInt.decode(from: c, forKey: .progress)
-        lastreadtime = LossyInt.decode(from: c, forKey: .lastreadtime)
         isnew = LossyBool.decode(from: c, forKey: .isnew)
 
         if let raw = LossyInt.decode(from: c, forKey: .date_added) {
@@ -93,7 +78,7 @@ public struct ArchiveMetadata: Decodable, Sendable, Equatable {
     }
 }
 
-private enum LossyBool {
+enum LossyBool {
     static func decode<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) -> Bool? {
         if let b = try? c.decode(Bool.self, forKey: key) { return b }
         if let s = try? c.decode(String.self, forKey: key) {
@@ -110,7 +95,7 @@ private enum LossyBool {
     }
 }
 
-private enum LossyInt {
+enum LossyInt {
     static func decode<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) -> Int? {
         if let i = try? c.decode(Int.self, forKey: key) { return i }
         if let s = try? c.decode(String.self, forKey: key), let i = Int(s) { return i }

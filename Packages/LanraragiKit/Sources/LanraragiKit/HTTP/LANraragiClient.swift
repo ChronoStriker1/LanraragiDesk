@@ -49,34 +49,6 @@ public final class LANraragiClient: Sendable {
         try await getJSON(path: "/api/archives/\(arcid)/metadata")
     }
 
-    public func getArchiveMetadataRaw(arcid: String) async throws -> Data {
-        let url = try makeURL(path: "/api/archives/\(arcid)/metadata")
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        applyDefaultHeaders(to: &req)
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
-
-        return data
-    }
-
     public func getArchiveFiles(arcid: String, force: Bool = false) async throws -> ArchiveFilesResponse {
         let items = force ? [URLQueryItem(name: "force", value: "true")] : []
         return try await getJSON(path: "/api/archives/\(arcid)/files", queryItems: items)
@@ -87,23 +59,7 @@ public final class LANraragiClient: Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = "DELETE"
         applyDefaultHeaders(to: &req)
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
+        try await performNoContent(req)
     }
 
     public func updateArchiveMetadata(
@@ -146,24 +102,7 @@ public final class LANraragiClient: Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         applyDefaultHeaders(to: &req)
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
-        return data
+        return try await performData(req)
     }
 
     public func makeAbsoluteURL(from possiblyRelative: String) throws -> URL {
@@ -191,8 +130,7 @@ public final class LANraragiClient: Sendable {
         untaggedOnly: Bool = false,
         sortBy: String = "title",
         order: String = "asc",
-        groupByTanks: Bool = true,
-        hideCompleted: Bool = false
+        groupByTanks: Bool = true
     ) async throws -> ArchiveSearch {
         var queryItems: [URLQueryItem] = [
             URLQueryItem(name: "start", value: String(start)),
@@ -217,45 +155,30 @@ public final class LANraragiClient: Sendable {
         if !groupByTanks {
             queryItems.append(URLQueryItem(name: "groupby_tanks", value: "false"))
         }
-        if hideCompleted {
-            queryItems.append(URLQueryItem(name: "hidecompleted", value: "true"))
-        }
         return try await getJSON(path: "/api/search", queryItems: queryItems)
     }
 
     public func randomSearch(
-        filter: String = "",
-        category: String = "",
         count: Int = 5,
         newOnly: Bool = false,
-        untaggedOnly: Bool = false,
-        groupByTanks: Bool = true
+        untaggedOnly: Bool = false
     ) async throws -> RandomArchiveSearch {
         var queryItems: [URLQueryItem] = [
             URLQueryItem(name: "count", value: String(max(1, count))),
         ]
         // Same as search(): omit empty/default params to satisfy strict validators.
-        if !filter.isEmpty {
-            queryItems.append(URLQueryItem(name: "filter", value: filter))
-        }
-        if !category.isEmpty {
-            queryItems.append(URLQueryItem(name: "category", value: category))
-        }
         if newOnly {
             queryItems.append(URLQueryItem(name: "newonly", value: "true"))
         }
         if untaggedOnly {
             queryItems.append(URLQueryItem(name: "untaggedonly", value: "true"))
         }
-        if !groupByTanks {
-            queryItems.append(URLQueryItem(name: "groupby_tanks", value: "false"))
-        }
         return try await getJSON(path: "/api/search/random", queryItems: queryItems)
     }
 
     public func regenerateThumbnails(force: Bool) async throws -> MinionJob {
         let queryItems = [URLQueryItem(name: "force", value: force ? "1" : "0")]
-        return try await postJSON(path: "/api/regen_thumbs", queryItems: queryItems, body: nil)
+        return try await postJSON(path: "/api/regen_thumbs", queryItems: queryItems)
     }
 
     public func getDatabaseStats(minWeight: Int = 0) async throws -> DatabaseStats {
@@ -384,8 +307,7 @@ public final class LANraragiClient: Sendable {
         do {
             let data = try await postData(
                 path: "/api/plugins/queue",
-                body: formBody,
-                contentType: "application/x-www-form-urlencoded; charset=utf-8"
+                body: formBody
             )
             return try parseQueuedPluginJob(from: data)
         } catch let lrrError as LANraragiError {
@@ -410,8 +332,7 @@ public final class LANraragiClient: Sendable {
         }
         let data = try await postData(
             path: "/api/plugins/use",
-            body: makeFormBody(formItems),
-            contentType: "application/x-www-form-urlencoded; charset=utf-8"
+            body: makeFormBody(formItems)
         )
         return String(decoding: data, as: UTF8.self)
     }
@@ -447,14 +368,10 @@ public final class LANraragiClient: Sendable {
         return try await getJSON(path: "/api/tankoubons", queryItems: items)
     }
 
-    /// Creates a Tankoubon, or renames an existing one when `tankID` is provided.
-    /// Returns the created/updated Tankoubon ID.
+    /// Creates a Tankoubon and returns its ID.
     @discardableResult
-    public func createTankoubon(name: String, tankID: String? = nil) async throws -> String {
-        var items = [URLQueryItem(name: "name", value: name)]
-        if let tankID, !tankID.isEmpty {
-            items.append(URLQueryItem(name: "tankid", value: tankID))
-        }
+    public func createTankoubon(name: String) async throws -> String {
+        let items = [URLQueryItem(name: "name", value: name)]
 
         let url = try makeURL(path: "/api/tankoubons")
         var req = URLRequest(url: url)
@@ -466,12 +383,7 @@ public final class LANraragiClient: Sendable {
         let data = try await performData(req)
         let obj = try Self.decodeJSONObjectDictionary(from: data)
         guard let id = obj["tankoubon_id"] as? String, !id.isEmpty else {
-            let err = NSError(
-                domain: "LANraragiClient",
-                code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Unable to parse tankoubon_id from response."]
-            )
-            throw LANraragiError.decoding(err)
+            throw Self.decodingFailure("Expected a non-empty tankoubon_id.")
         }
         return id
     }
@@ -488,14 +400,13 @@ public final class LANraragiClient: Sendable {
 
     /// Updates a Tankoubon's contents and/or metadata.
     /// Pass only the pieces you want changed: `archives` replaces the ordered contents,
-    /// metadata fields replace their current values (tags append when `appendTags` is true).
+    /// metadata fields replace their current values.
     public func updateTankoubon(
         id: String,
         archives: [String]? = nil,
         name: String? = nil,
         summary: String? = nil,
-        tags: String? = nil,
-        appendTags: Bool = false
+        tags: String? = nil
     ) async throws {
         var body: [String: Any] = [:]
         if let archives {
@@ -504,10 +415,7 @@ public final class LANraragiClient: Sendable {
         var metadata: [String: Any] = [:]
         if let name { metadata["name"] = name }
         if let summary { metadata["summary"] = summary }
-        if let tags {
-            metadata["tags"] = tags
-            if appendTags { metadata["append"] = true }
-        }
+        if let tags { metadata["tags"] = tags }
         if !metadata.isEmpty {
             body["metadata"] = metadata
         }
@@ -545,39 +453,6 @@ public final class LANraragiClient: Sendable {
         req.httpMethod = "DELETE"
         applyDefaultHeaders(to: &req)
         try await performNoContent(req)
-    }
-
-    /// Sets the tank cover from a global 1-indexed page number spanning all archives in order.
-    public func updateTankoubonThumbnail(tankID: String, page: Int) async throws {
-        let items = [URLQueryItem(name: "page", value: String(max(1, page)))]
-        let url = try makeURL(path: "/api/tankoubons/\(tankID)/thumbnail", queryItems: items)
-        var req = URLRequest(url: url)
-        req.httpMethod = "PUT"
-        applyDefaultHeaders(to: &req)
-        try await performNoContent(req)
-    }
-
-    /// Updates server-side reading progress. `page` is global across all archives in the tank.
-    public func updateTankoubonProgress(tankID: String, page: Int) async throws {
-        let url = try makeURL(path: "/api/tankoubons/\(tankID)/progress/\(max(1, page))")
-        var req = URLRequest(url: url)
-        req.httpMethod = "PUT"
-        applyDefaultHeaders(to: &req)
-        try await performNoContent(req)
-    }
-
-    /// Returns the IDs of all Tankoubons containing the given archive.
-    public func getArchiveTankoubons(arcid: String) async throws -> [String] {
-        let data = try await getData(path: "/api/archives/\(arcid)/tankoubons")
-        return try Self.decodeArchiveTankoubonsResponse(from: data)
-    }
-
-    static func decodeArchiveTankoubonsResponse(from data: Data) throws -> [String] {
-        let obj = try decodeJSONObjectDictionary(from: data)
-        guard let tankoubons = obj["tankoubons"] as? [String] else {
-            throw decodingFailure("Expected tankoubons to be an array of IDs.")
-        }
-        return tankoubons
     }
 
     // MARK: - Stamps
@@ -650,26 +525,8 @@ public final class LANraragiClient: Sendable {
         return stampID
     }
 
-    public func getStamp(id: String) async throws -> Stamp {
-        struct Wrapper: Decodable {
-            var result: Stamp
-        }
-        let data = try await getData(path: "/api/stamps/\(id)")
-        do {
-            return try JSONDecoder().decode(Wrapper.self, from: data).result
-        } catch {
-            throw LANraragiError.decoding(error)
-        }
-    }
-
-    public func updateStamp(id: String, content: String? = nil, position: String? = nil) async throws {
-        var items: [URLQueryItem] = []
-        if let content {
-            items.append(URLQueryItem(name: "content", value: content))
-        }
-        if let position {
-            items.append(URLQueryItem(name: "position", value: position))
-        }
+    public func updateStamp(id: String, content: String) async throws {
+        let items = [URLQueryItem(name: "content", value: content)]
         let url = try makeURL(path: "/api/stamps/\(id)", queryItems: items)
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
@@ -687,40 +544,19 @@ public final class LANraragiClient: Sendable {
 
     public func getArchiveThumbnail(
         arcid: String,
-        noFallback: Bool = true,
-        page: Int? = nil
+        noFallback: Bool = true
     ) async throws -> ThumbnailResponse {
-        var queryItems = [URLQueryItem(name: "no_fallback", value: noFallback ? "true" : "false")]
-        // Tankoubon thumbnails live under a different route and take no page param.
-        let path: String
-        if LANraragiID.isTankoubon(arcid) {
-            path = "/api/tankoubons/\(arcid)/thumbnail"
-        } else {
-            path = "/api/archives/\(arcid)/thumbnail"
-            if let page {
-                queryItems.append(URLQueryItem(name: "page", value: String(page)))
-            }
-        }
+        let queryItems = [URLQueryItem(name: "no_fallback", value: noFallback ? "true" : "false")]
+        let path = LANraragiID.isTankoubon(arcid)
+            ? "/api/tankoubons/\(arcid)/thumbnail"
+            : "/api/archives/\(arcid)/thumbnail"
 
         let url = try makeURL(path: path, queryItems: queryItems)
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         applyDefaultHeaders(to: &req)
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
+        let (data, http) = try await send(req)
 
         switch http.statusCode {
         case 200:
@@ -742,7 +578,7 @@ public final class LANraragiClient: Sendable {
         pollInterval: Duration = .seconds(1),
         maxPolls: Int = 120
     ) async throws -> Data {
-        switch try await getArchiveThumbnail(arcid: arcid, noFallback: noFallback, page: nil) {
+        switch try await getArchiveThumbnail(arcid: arcid, noFallback: noFallback) {
         case .bytes(let data):
             return data
         case .job(let job):
@@ -755,7 +591,7 @@ public final class LANraragiClient: Sendable {
                     return st.state ?? st.data?.state
                 },
                 fetchThumbnail: { [self] in
-                    try await getArchiveThumbnail(arcid: arcid, noFallback: noFallback, page: nil)
+                    try await getArchiveThumbnail(arcid: arcid, noFallback: noFallback)
                 }
             )
         }
@@ -828,96 +664,35 @@ public final class LANraragiClient: Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         applyDefaultHeaders(to: &req)
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
-        return data
+        return try await performData(req)
     }
 
     private func postJSON<T: Decodable>(
         path: String,
-        queryItems: [URLQueryItem] = [],
-        body: Data?
+        queryItems: [URLQueryItem] = []
     ) async throws -> T {
         let url = try makeURL(path: path, queryItems: queryItems)
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         applyDefaultHeaders(to: &req)
-        req.httpBody = body
         return try await perform(req)
     }
 
     private func postData(
         path: String,
-        queryItems: [URLQueryItem] = [],
-        body: Data?,
-        contentType: String? = nil
+        body: Data?
     ) async throws -> Data {
-        let url = try makeURL(path: path, queryItems: queryItems)
+        let url = try makeURL(path: path)
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         applyDefaultHeaders(to: &req)
-        if let contentType {
-            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        }
+        req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
-
-        return data
+        return try await performData(req)
     }
 
     private func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
-
+        let data = try await performData(req)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -925,7 +700,7 @@ public final class LANraragiClient: Sendable {
         }
     }
 
-    private func performData(_ req: URLRequest) async throws -> Data {
+    private func send(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response): (Data, URLResponse)
         do {
             (data, response) = try await session.data(for: req)
@@ -941,32 +716,19 @@ public final class LANraragiClient: Sendable {
             throw LANraragiError.unauthorized
         }
 
+        return (data, http)
+    }
+
+    private func performData(_ req: URLRequest) async throws -> Data {
+        let (data, http) = try await send(req)
         guard (200...299).contains(http.statusCode) else {
             throw LANraragiError.httpStatus(http.statusCode, body: data)
         }
-
         return data
     }
 
     private func performNoContent(_ req: URLRequest) async throws {
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw LANraragiError.transport(error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw LANraragiError.invalidResponse
-        }
-
-        if http.statusCode == 401 {
-            throw LANraragiError.unauthorized
-        }
-
-        guard (200...299).contains(http.statusCode) else {
-            throw LANraragiError.httpStatus(http.statusCode, body: data)
-        }
+        _ = try await performData(req)
     }
 
     private static func decodeJSONObject(from data: Data) throws -> Any {
@@ -1120,25 +882,23 @@ public final class LANraragiClient: Sendable {
     }
 
     private static func parsePluginParameters(_ raw: Any?) -> [PluginInfo.Parameter] {
+        func makeParameter(id: String, name: String?, fields: [String: Any]) -> PluginInfo.Parameter {
+            .init(
+                id: id,
+                name: name,
+                type: stringValue(fields["type"]),
+                description: stringValue(fields["desc"]) ?? stringValue(fields["description"]),
+                value: stringValue(fields["value"]),
+                defaultValue: stringValue(fields["default_value"]) ?? stringValue(fields["default"])
+            )
+        }
+
         if let arr = raw as? [Any] {
             return arr.enumerated().compactMap { idx, item in
                 if let dict = item as? [String: Any] {
                     let name = stringValue(dict["name"])
                     let id = (name?.isEmpty == false ? name! : "param_\(idx)")
-                    let defaultValue: String?
-                    if let v = stringValue(dict["default_value"]) {
-                        defaultValue = v
-                    } else {
-                        defaultValue = stringValue(dict["default"])
-                    }
-                    return .init(
-                        id: id,
-                        name: name,
-                        type: stringValue(dict["type"]),
-                        description: stringValue(dict["desc"]) ?? stringValue(dict["description"]),
-                        value: stringValue(dict["value"]),
-                        defaultValue: defaultValue
-                    )
+                    return makeParameter(id: id, name: name, fields: dict)
                 }
 
                 if let text = stringValue(item), !text.isEmpty {
@@ -1152,20 +912,7 @@ public final class LANraragiClient: Sendable {
         if let dict = raw as? [String: Any] {
             return dict.keys.sorted().enumerated().compactMap { idx, key in
                 if let valueDict = dict[key] as? [String: Any] {
-                    let defaultValue: String?
-                    if let v = stringValue(valueDict["default_value"]) {
-                        defaultValue = v
-                    } else {
-                        defaultValue = stringValue(valueDict["default"])
-                    }
-                    return .init(
-                        id: key.isEmpty ? "param_\(idx)" : key,
-                        name: key,
-                        type: stringValue(valueDict["type"]),
-                        description: stringValue(valueDict["desc"]) ?? stringValue(valueDict["description"]),
-                        value: stringValue(valueDict["value"]),
-                        defaultValue: defaultValue
-                    )
+                    return makeParameter(id: key.isEmpty ? "param_\(idx)" : key, name: key, fields: valueDict)
                 }
 
                 return .init(

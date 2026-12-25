@@ -45,13 +45,6 @@ struct ArchiveLoaderInFlightRegistry<Key: Hashable, Value: Sendable> {
         operations.removeValue(forKey: key)?.task.cancel()
     }
 
-    mutating func cancelAndRemoveAll() {
-        for operation in operations.values {
-            operation.task.cancel()
-        }
-        operations.removeAll()
-    }
-
     mutating func cancelAndRemoveAll(where shouldRemove: (Key) -> Bool) {
         let keys = operations.keys.filter(shouldRemove)
         for key in keys {
@@ -151,8 +144,7 @@ actor ArchiveLoader {
                         title: tank.name,
                         tags: tank.tags,
                         summary: tank.summary,
-                        pagecount: nil,
-                        progress: tank.progress
+                        pagecount: nil
                     )
                 }
                 return try await client.getArchiveMetadata(arcid: arcid)
@@ -224,7 +216,6 @@ actor ArchiveLoader {
             }
         }
 
-        // Refresh caches for this archive.
         invalidateMetadataCache(profileID: profile.id, arcid: arcid)
         let updated = try await metadata(profile: profile, arcid: arcid, forceRefresh: true)
         return updated
@@ -243,13 +234,12 @@ actor ArchiveLoader {
 
     func randomArchives(
         profile: Profile,
-        kind: MainPageCarouselKind,
-        count: Int = 8
+        kind: MainPageCarouselKind
     ) async throws -> [ArchiveMetadata] {
         let client = try makeClient(profile: profile)
         let resp = try await limiter.withPermit {
             try await client.randomSearch(
-                count: count,
+                count: 8,
                 newOnly: kind.isNewOnly,
                 untaggedOnly: kind.isUntaggedOnly
             )
@@ -267,7 +257,6 @@ actor ArchiveLoader {
             // Treat delete as idempotent if the archive is already gone server-side.
         }
 
-        // Drop cached references for the deleted archive.
         invalidateArchiveCaches(profileID: profile.id, arcid: arcid)
     }
     func pageURLs(profile: Profile, arcid: String) async throws -> [URL] {
@@ -414,20 +403,13 @@ actor ArchiveLoader {
     }
 
     @discardableResult
-    func createTankoubon(profile: Profile, name: String, tankID: String? = nil) async throws -> String {
+    func createTankoubon(profile: Profile, name: String) async throws -> String {
         let client = try makeClient(profile: profile)
         let id = try await limiter.withPermit {
-            try await client.createTankoubon(name: name, tankID: tankID)
+            try await client.createTankoubon(name: name)
         }
         invalidateMetadataCache(profileID: profile.id, arcid: id)
         return id
-    }
-
-    func tankoubon(profile: Profile, tankID: String) async throws -> Tankoubon {
-        let client = try makeClient(profile: profile)
-        return try await limiter.withPermit {
-            try await client.getTankoubon(id: tankID)
-        }
     }
 
     func tankoubonWithArchiveMetadata(profile: Profile, tankID: String) async throws -> Tankoubon {
@@ -506,10 +488,10 @@ actor ArchiveLoader {
         }
     }
 
-    func updateStamp(profile: Profile, stampID: String, content: String? = nil, position: String? = nil) async throws {
+    func updateStamp(profile: Profile, stampID: String, content: String) async throws {
         let client = try makeClient(profile: profile)
         try await limiter.withPermit {
-            try await client.updateStamp(id: stampID, content: content, position: position)
+            try await client.updateStamp(id: stampID, content: content)
         }
     }
 

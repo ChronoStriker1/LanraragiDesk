@@ -7,12 +7,6 @@ public struct Stamp: Decodable, Sendable, Equatable, Identifiable {
     public var content: String
     public var position: String
 
-    public init(id: String, content: String, position: String) {
-        self.id = id
-        self.content = content
-        self.position = position
-    }
-
     private enum CodingKeys: String, CodingKey {
         case id
         case content

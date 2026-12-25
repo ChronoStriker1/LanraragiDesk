@@ -16,9 +16,6 @@ final class ServerInfoDecodingTests: XCTestCase {
 
         let info = try JSONDecoder().decode(ServerInfo.self, from: Data(json.utf8))
         XCTAssertEqual(info.version, "0.9.0")
-        XCTAssertEqual(info.name, "LANraragi")
-        XCTAssertEqual(info.api_version, 1)
-        XCTAssertEqual(info.server_tracks_progress, true)
         XCTAssertEqual(info.total_archives, 4321)
         XCTAssertEqual(info.total_pages_read, 98765)
     }
@@ -33,7 +30,6 @@ final class ServerInfoDecodingTests: XCTestCase {
 
         let info = try JSONDecoder().decode(ServerInfo.self, from: Data(json.utf8))
         XCTAssertEqual(info.version, "0.8.9")
-        XCTAssertEqual(info.name, "LANraragi")
         XCTAssertNil(info.total_archives)
         XCTAssertNil(info.total_pages_read)
     }

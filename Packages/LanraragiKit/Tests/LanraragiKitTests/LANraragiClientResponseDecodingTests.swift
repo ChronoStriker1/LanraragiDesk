@@ -2,23 +2,10 @@ import XCTest
 @testable import LanraragiKit
 
 final class LANraragiClientResponseDecodingTests: XCTestCase {
-    func testArchiveTankoubonsRejectsMalformedJSON() {
-        XCTAssertThrowsError(
-            try LANraragiClient.decodeArchiveTankoubonsResponse(from: Data("not-json".utf8))
-        ) { error in
-            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
-                return XCTFail("Expected decoding error, got \(error)")
-            }
-        }
-    }
-
-    func testArchiveTankoubonsRejectsMissingArray() {
-        XCTAssertThrowsError(
-            try LANraragiClient.decodeArchiveTankoubonsResponse(from: Data(#"{"tankoubons":"bad"}"#.utf8))
-        ) { error in
-            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
-                return XCTFail("Expected decoding error, got \(error)")
-            }
+    private func assertDecodingError(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
+        guard let clientError = error as? LANraragiError, case .decoding = clientError else {
+            XCTFail("Expected decoding error, got \(error)", file: file, line: line)
+            return
         }
     }
 
@@ -30,9 +17,7 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
     func testStampedPagesRejectsInvalidValues() {
         let data = Data(#"{"result":[1,"page-two"]}"#.utf8)
         XCTAssertThrowsError(try LANraragiClient.decodeStampedPagesResponse(from: data)) { error in
-            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
-                return XCTFail("Expected decoding error, got \(error)")
-            }
+            assertDecodingError(error)
         }
     }
 
@@ -45,9 +30,7 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         XCTAssertThrowsError(
             try LANraragiClient.decodeAddedStampResponse(from: Data(#"{"stamp_id":""}"#.utf8))
         ) { error in
-            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
-                return XCTFail("Expected decoding error, got \(error)")
-            }
+            assertDecodingError(error)
         }
     }
 
@@ -55,9 +38,7 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         XCTAssertThrowsError(
             try LANraragiClient.decodeCategoriesResponse(from: Data(#""categories""#.utf8))
         ) { error in
-            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
-                return XCTFail("Expected decoding error, got \(error)")
-            }
+            assertDecodingError(error)
         }
     }
 
@@ -65,9 +46,7 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         XCTAssertThrowsError(
             try LANraragiClient.decodePluginsResponse(from: Data(#"{"error":"server error"}"#.utf8))
         ) { error in
-            guard let clientError = error as? LANraragiError, case .decoding = clientError else {
-                return XCTFail("Expected decoding error, got \(error)")
-            }
+            assertDecodingError(error)
         }
     }
 

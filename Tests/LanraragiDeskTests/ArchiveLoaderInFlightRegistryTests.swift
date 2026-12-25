@@ -48,7 +48,7 @@ final class ArchiveLoaderInFlightRegistryTests: XCTestCase {
             for: "second"
         )
 
-        registry.cancelAndRemoveAll()
+        registry.cancelAndRemoveAll { _ in true }
 
         XCTAssertTrue(first.task.isCancelled)
         XCTAssertTrue(second.task.isCancelled)

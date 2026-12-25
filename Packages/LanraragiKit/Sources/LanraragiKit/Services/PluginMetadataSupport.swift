@@ -136,7 +136,6 @@ public enum PluginMetadataSupport {
         return patch.map(QueuedPluginMetadataResult.patch) ?? .noChanges
     }
 
-    /// Produces the comparison semantics historically used by the stronger batch flow.
     public static func signature(title: String, tags: String, summary: String) -> String {
         [
             title.trimmingCharacters(in: .whitespacesAndNewlines),
