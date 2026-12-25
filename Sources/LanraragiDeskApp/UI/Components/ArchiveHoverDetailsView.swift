@@ -51,50 +51,16 @@ struct HoverTagCloud: View {
     let tags: String
     let onSelectTag: (String) -> Void
 
-    private struct TagItem {
-        var display: String
-        var token: String
-    }
-
-    private var groups: [(namespace: String, items: [TagItem])] {
-        let parsed: [TagItem] = TagParsing.tokens(tags)
-            .map { tok in
-                let (ns, v) = TagParsing.splitNamespace(tok)
-                let display: String
-                if TagParsing.isDateNamespace(ns), let formatted = TagParsing.formatDateTagValue(v) {
-                    display = "\(ns):\(formatted)"
-                } else {
-                    display = tok
-                }
-                return TagItem(display: display, token: tok)
-            }
-
-        let bucket = Dictionary(grouping: parsed) { item -> String in
-            let (ns, _) = TagParsing.splitNamespace(item.token)
-            return ns.isEmpty ? "tag" : ns.lowercased()
-        }
-        let keys = bucket.keys.sorted { a, b in
-            if a == "tag", b != "tag" { return true }
-            if a != "tag", b == "tag" { return false }
-            return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
-        }
-        return keys.compactMap { k in
-            guard let items = bucket[k] else { return nil }
-            let sorted = items.sorted { $0.display.localizedCaseInsensitiveCompare($1.display) == .orderedAscending }
-            return (namespace: k, items: sorted)
-        }
-    }
-
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach(groups, id: \.namespace) { group in
+                ForEach(MetadataTagFormatter.grouped(tags: tags)) { group in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(group.namespace == "tag" ? "Tags" : group.namespace)
+                        Text(group.title)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         FlowLayout(spacing: 4, lineSpacing: 4) {
-                            ForEach(group.items, id: \.token) { tag in
+                            ForEach(group.items, id: \.rawToken) { tag in
                                 Text(tag.display)
                                     .font(.caption2)
                                     .padding(.horizontal, 7)
@@ -102,7 +68,7 @@ struct HoverTagCloud: View {
                                     .background(.quaternary.opacity(0.6))
                                     .clipShape(Capsule())
                                     .contentShape(Capsule())
-                                    .onTapGesture { onSelectTag(tag.token) }
+                                    .onTapGesture { onSelectTag(tag.rawToken) }
                                     .help("Search: \(tag.display)")
                             }
                         }

@@ -866,7 +866,7 @@ private struct MetadataTagEditorChip: View {
     }
 }
 
-private enum MetadataTagFormatter {
+enum MetadataTagFormatter {
     struct Item: Hashable {
         let namespace: String
         let value: String
