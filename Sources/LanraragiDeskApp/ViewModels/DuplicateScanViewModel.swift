@@ -34,6 +34,7 @@ final class DuplicateScanViewModel: ObservableObject {
     let archives: ArchiveLoader
     var activitySink: ((ActivityEvent) -> Void)?
 
+    private let indexDBURLProvider: () throws -> URL
     private var task: Task<Void, Never>?
     private var runID: UUID?
     private var notMatchUndoStack: [NotMatchUndoAction] = []
@@ -50,9 +51,14 @@ final class DuplicateScanViewModel: ObservableObject {
         noFallbackThumbnails: true
     )
 
-    init(thumbnails: ThumbnailLoader = ThumbnailLoader(), archives: ArchiveLoader = ArchiveLoader()) {
+    init(
+        thumbnails: ThumbnailLoader = ThumbnailLoader(),
+        archives: ArchiveLoader = ArchiveLoader(),
+        indexDBURLProvider: @escaping () throws -> URL = AppPaths.indexDBURL
+    ) {
         self.thumbnails = thumbnails
         self.archives = archives
+        self.indexDBURLProvider = indexDBURLProvider
     }
 
     private func log(_ kind: ActivityEvent.Kind, _ title: String, detail: String? = nil) {
@@ -202,14 +208,14 @@ final class DuplicateScanViewModel: ObservableObject {
         // Persist immediately so future scans won't show this again.
         let storedPair: IndexStore.NotDuplicatePair
         do {
-            let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
             storedPair = try store.addNotDuplicatePair(
                 profileID: profile.id,
                 arcidA: pair.arcidA,
                 arcidB: pair.arcidB
             )
         } catch {
-            status = .failed("Failed to save exclusion: \(error)")
+            notMatchRefreshError = "Failed to save exclusion: \(ErrorPresenter.short(error))"
             log(.error, "Failed to save Not a match pair", detail: "\(pair.arcidA) • \(pair.arcidB)\n\(error)")
             return
         }

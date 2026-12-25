@@ -107,6 +107,20 @@ final class NotMatchListPresentationTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "arc-left-123")
     }
 
+    func testMarkNotDuplicateFailureSetsNotMatchRefreshErrorWithoutOverwritingScanStatus() {
+        enum StoreFailure: Error { case locked }
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+        let vm = DuplicateScanViewModel(indexDBURLProvider: { throw StoreFailure.locked })
+        let pair = DuplicateScanResult.Pair(arcidA: "a", arcidB: "b", reason: .exactCover)
+
+        vm.markNotDuplicate(profile: profile, pair: pair)
+
+        if case .failed = vm.status {
+            XCTFail("Saving an exclusion must not overwrite scan status with .failed")
+        }
+        XCTAssertNotNil(vm.notMatchRefreshError)
+    }
+
     private func results(
         query: String = "",
         sortColumn: NotMatchSortColumn = .created,
