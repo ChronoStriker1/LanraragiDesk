@@ -81,6 +81,16 @@ final class ActivityStoreTests: XCTestCase {
         XCTAssertEqual(recorder.writeCount, 1)
         XCTAssertEqual(try recorder.events(), [current])
     }
+
+    func testExportJSONEncodesDatesAsISO8601() throws {
+        let date = Date(timeIntervalSince1970: 1_767_225_600)
+        let event = ActivityEvent(date: date, kind: .info, title: "Export check")
+
+        let data = try ActivityView.encodeExportJSON([event])
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+
+        XCTAssertTrue(json.contains(#""date" : "2026-01-01T00:00:00Z""#), json)
+    }
 }
 
 private final class WriteRecorder: @unchecked Sendable {

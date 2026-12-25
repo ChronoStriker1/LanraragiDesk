@@ -387,6 +387,13 @@ struct ActivityView: View {
         }
     }
 
+    static func encodeExportJSON(_ events: [ActivityEvent]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(events)
+    }
+
     private func exportJSON() {
         let panel = NSSavePanel()
         panel.title = "Export Activity"
@@ -395,9 +402,7 @@ struct ActivityView: View {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(filteredEvents)
+            let data = try Self.encodeExportJSON(filteredEvents)
             try data.write(to: url, options: [.atomic])
             copiedMessage = "Exported JSON"
         } catch {
