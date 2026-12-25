@@ -71,13 +71,7 @@ struct StatisticsView: View {
         .background(.thinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .task(id: profile.id) {
-            let defaults = UserDefaults.standard
-            if defaults.object(forKey: "tags.minWeight") == nil {
-                minWeight = 2
-                defaults.set(2, forKey: "tags.minWeight")
-            } else {
-                minWeight = max(0, defaults.integer(forKey: "tags.minWeight"))
-            }
+            minWeight = AppSettings.tagMinWeight()
             await refresh()
         }
         .onDisappear {
@@ -107,7 +101,7 @@ struct StatisticsView: View {
                 .frame(width: 180, alignment: .trailing)
                 .disabled(isLoading)
                 .onChange(of: minWeight) { _, v in
-                    UserDefaults.standard.set(max(0, v), forKey: "tags.minWeight")
+                    UserDefaults.standard.set(max(0, v), forKey: AppSettings.tagMinWeightKey)
                     Task { await refresh() }
                 }
 

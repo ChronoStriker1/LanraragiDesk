@@ -604,9 +604,7 @@ struct ArchiveMetadataEditorView: View {
     }
 
     private func tagSuggestionSettings() -> TagSuggestionStore.Settings {
-        let minWeight = UserDefaults.standard.integer(forKey: "tags.minWeight")
-        let ttlHours = max(1, UserDefaults.standard.integer(forKey: "tags.ttlHours"))
-        return TagSuggestionStore.Settings(minWeight: minWeight, ttlSeconds: ttlHours * 60 * 60)
+        AppSettings.tagSuggestionSettings()
     }
 
     private func queueSuggestionRefresh() {

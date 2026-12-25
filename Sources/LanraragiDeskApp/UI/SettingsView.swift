@@ -3,8 +3,8 @@ import LanraragiKit
 
 struct SettingsView: View {
     @EnvironmentObject private var appModel: AppModel
-    @State private var tagMinWeight: Int = 2
-    @State private var tagTTLHours: Int = 24
+    @State private var tagMinWeight: Int = AppSettings.defaultTagMinWeight
+    @State private var tagTTLHours: Int = AppSettings.defaultTagTTLHours
     @State private var tagRefreshStatus: String?
     @State private var thumbsJobStatus: String?
     @State private var forceThumbs: Bool = false
@@ -33,19 +33,14 @@ struct SettingsView: View {
         .scrollIndicators(.visible)
         .onAppear {
             maxConnectionsPerHost = AppSettings.maxConnectionsPerHost(defaultValue: 8)
-            tagMinWeight = UserDefaults.standard.integer(forKey: "tags.minWeight")
-            if tagMinWeight == 0 {
-                // A bit of signal by default without being too strict.
-                tagMinWeight = 2
-            }
-            let ttl = UserDefaults.standard.integer(forKey: "tags.ttlHours")
-            tagTTLHours = ttl > 0 ? ttl : 24
+            tagMinWeight = AppSettings.tagMinWeight()
+            tagTTLHours = AppSettings.tagTTLHours()
         }
         .onChange(of: tagMinWeight) { _, v in
-            UserDefaults.standard.set(v, forKey: "tags.minWeight")
+            UserDefaults.standard.set(max(0, v), forKey: AppSettings.tagMinWeightKey)
         }
         .onChange(of: tagTTLHours) { _, v in
-            UserDefaults.standard.set(v, forKey: "tags.ttlHours")
+            UserDefaults.standard.set(max(1, v), forKey: AppSettings.tagTTLHoursKey)
         }
         .onChange(of: maxConnectionsPerHost) { _, v in
             UserDefaults.standard.set(max(1, min(32, v)), forKey: AppSettings.maxConnectionsKey)

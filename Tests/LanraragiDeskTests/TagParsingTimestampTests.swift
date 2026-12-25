@@ -49,4 +49,21 @@ final class TagParsingTimestampTests: XCTestCase {
             "Jan 4, 2024"
         )
     }
+
+    func testTagSuggestionSettingsUseSharedDefaultsWhenUnsetAndPreserveStoredZero() throws {
+        let suiteName = "AppSettingsTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let unset = AppSettings.tagSuggestionSettings(defaults: defaults)
+        XCTAssertEqual(unset.minWeight, 2)
+        XCTAssertEqual(unset.ttlSeconds, 24 * 60 * 60)
+
+        defaults.set(0, forKey: AppSettings.tagMinWeightKey)
+        defaults.set(6, forKey: AppSettings.tagTTLHoursKey)
+
+        let stored = AppSettings.tagSuggestionSettings(defaults: defaults)
+        XCTAssertEqual(stored.minWeight, 0)
+        XCTAssertEqual(stored.ttlSeconds, 6 * 60 * 60)
+    }
 }

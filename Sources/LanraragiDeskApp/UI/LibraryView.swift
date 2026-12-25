@@ -1051,9 +1051,7 @@ struct LibraryView: View {
             return
         }
 
-        let minWeight = UserDefaults.standard.integer(forKey: "tags.minWeight")
-        let ttlHours = max(1, UserDefaults.standard.integer(forKey: "tags.ttlHours"))
-        let settings = TagSuggestionStore.Settings(minWeight: minWeight, ttlSeconds: ttlHours * 60 * 60)
+        let settings = AppSettings.tagSuggestionSettings()
 
         let sugg = await appModel.tagSuggestions.suggestions(profile: profile, settings: settings, prefix: q, limit: 20)
         let err = await appModel.tagSuggestions.lastError(profile: profile)
@@ -1133,9 +1131,7 @@ struct LibraryView: View {
     }
 
     private func prewarmTagSuggestions() async {
-        let minWeight = UserDefaults.standard.integer(forKey: "tags.minWeight")
-        let ttlHours = max(1, UserDefaults.standard.integer(forKey: "tags.ttlHours"))
-        let settings = TagSuggestionStore.Settings(minWeight: minWeight, ttlSeconds: ttlHours * 60 * 60)
+        let settings = AppSettings.tagSuggestionSettings()
         await appModel.tagSuggestions.prewarm(profile: profile, settings: settings)
     }
 
