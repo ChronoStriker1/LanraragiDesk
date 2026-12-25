@@ -121,6 +121,35 @@ final class NotMatchListPresentationTests: XCTestCase {
         XCTAssertNotNil(vm.notMatchRefreshError)
     }
 
+    func testMarkNotDuplicateRebuildsResultGroups() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DuplicateScanGroups-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("index.sqlite")
+
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+        let vm = DuplicateScanViewModel(indexDBURLProvider: { dbURL })
+        let pair = DuplicateScanResult.Pair(arcidA: "a", arcidB: "b", reason: .exactCover)
+        let stats = DuplicateScanStats(
+            archives: 2,
+            exactGroups: 1,
+            skippedExactGroups: 0,
+            approximateCandidates: 0,
+            approximateEdges: 0,
+            skippedBuckets: 0,
+            excludedNotDuplicates: 0,
+            excludedSameTankoubon: 0,
+            durationSeconds: 0.1
+        )
+        vm.setResultForTesting(DuplicateScanResult(groups: [["a", "b"]], pairs: [pair], stats: stats))
+
+        vm.markNotDuplicate(profile: profile, pair: pair)
+
+        XCTAssertEqual(vm.result?.pairs, [])
+        XCTAssertEqual(vm.result?.groups, [])
+    }
+
     private func results(
         query: String = "",
         sortColumn: NotMatchSortColumn = .created,

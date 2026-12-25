@@ -204,6 +204,10 @@ final class DuplicateScanViewModel: ObservableObject {
         }
     }
 
+    func setResultForTesting(_ scanResult: DuplicateScanResult?) {
+        result = scanResult
+    }
+
     func markNotDuplicate(profile: Profile, pair: DuplicateScanResult.Pair) {
         // Persist immediately so future scans won't show this again.
         let storedPair: IndexStore.NotDuplicatePair
@@ -231,6 +235,7 @@ final class DuplicateScanViewModel: ObservableObject {
                 (p.arcidA == pair.arcidA && p.arcidB == pair.arcidB) ||
                 (p.arcidA == pair.arcidB && p.arcidB == pair.arcidA)
             }
+            r.groups = makeGroups(from: r.pairs)
             result = r
             resultRevision &+= 1
         }
