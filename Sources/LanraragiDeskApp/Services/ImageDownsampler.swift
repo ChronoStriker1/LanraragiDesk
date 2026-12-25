@@ -15,13 +15,7 @@ enum ImageDownsampler {
     }
 
     static func resolutionText(from data: Data) -> String? {
-        let cfData = data as CFData
-        guard let src = CGImageSourceCreateWithData(cfData, nil) else { return nil }
-        guard let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
-        let w = props[kCGImagePropertyPixelWidth] as? Int
-        let h = props[kCGImagePropertyPixelHeight] as? Int
-        guard let w, let h, w > 0, h > 0 else { return nil }
-        return "\(w)x\(h)"
+        pixelSize(from: data).map { "\(Int($0.width))x\(Int($0.height))" }
     }
 
     static func thumbnail(from data: Data, maxPixelSize: Int) -> NSImage? {

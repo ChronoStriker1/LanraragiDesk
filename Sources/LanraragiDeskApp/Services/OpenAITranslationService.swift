@@ -21,7 +21,6 @@ struct OpenAITranslationService {
     }
 
     enum ServiceError: Error {
-        case invalidEndpoint
         case invalidResponse
         case missingContent
     }
@@ -48,11 +47,7 @@ struct OpenAITranslationService {
 
     private let session: URLSession
 
-    init(session: URLSession? = nil) {
-        if let session {
-            self.session = session
-            return
-        }
+    init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 180
         config.timeoutIntervalForResource = 300
@@ -91,9 +86,7 @@ struct OpenAITranslationService {
             ]
         ]
 
-        guard let endpoint = URL(string: "https://api.openai.com/v1/chat/completions") else {
-            throw ServiceError.invalidEndpoint
-        }
+        let endpoint = URL(string: "https://api.openai.com/v1/chat/completions")!
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -118,9 +111,7 @@ struct OpenAITranslationService {
     }
 
     func availableModelIDs(apiKey: String) async throws -> [String] {
-        guard let endpoint = URL(string: "https://api.openai.com/v1/models") else {
-            throw ServiceError.invalidEndpoint
-        }
+        let endpoint = URL(string: "https://api.openai.com/v1/models")!
         var req = URLRequest(url: endpoint)
         req.httpMethod = "GET"
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")

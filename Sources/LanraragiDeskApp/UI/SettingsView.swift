@@ -32,7 +32,7 @@ struct SettingsView: View {
         }
         .scrollIndicators(.visible)
         .onAppear {
-            maxConnectionsPerHost = AppSettings.maxConnectionsPerHost(defaultValue: 8)
+            maxConnectionsPerHost = AppSettings.maxConnectionsPerHost()
             tagMinWeight = AppSettings.tagMinWeight()
             tagTTLHours = AppSettings.tagTTLHours()
         }
@@ -262,7 +262,7 @@ struct SettingsView: View {
                 baseURL: profile.baseURL,
                 apiKey: apiKey,
                 acceptLanguage: profile.language,
-                maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
+                maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
             ))
 
             let job = try await client.regenerateThumbnails(force: forceThumbs)

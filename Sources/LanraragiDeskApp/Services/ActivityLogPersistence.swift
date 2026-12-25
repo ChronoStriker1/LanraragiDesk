@@ -86,7 +86,7 @@ actor ActivityLogPersistence {
         self.pendingSnapshot = nil
     }
 
-    nonisolated private static func log(error: Error, fileURL: URL) {
+    nonisolated static func log(error: Error, fileURL: URL) {
         NSLog(
             "ActivityStore: failed to persist activity log at %@: %@",
             fileURL.path,

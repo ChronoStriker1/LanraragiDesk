@@ -103,10 +103,8 @@ enum TagParsing {
         var out: [String] = []
 
         for tok in tokens(tags) {
-            guard let idx = tok.firstIndex(of: ":") else { continue }
-            let lhs = tok[..<idx].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard lhs == ns else { continue }
-            let rhs = tok[tok.index(after: idx)...].trimmingCharacters(in: .whitespacesAndNewlines)
+            let (lhs, rhs) = splitNamespace(tok)
+            guard !lhs.isEmpty, lhs.lowercased() == ns else { continue }
             if !rhs.isEmpty, seen.insert(rhs.lowercased()).inserted {
                 out.append(rhs)
             }

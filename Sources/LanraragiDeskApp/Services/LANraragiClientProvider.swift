@@ -36,7 +36,7 @@ actor LANraragiClientProvider {
             return try KeychainService.getString(account: account).map(LANraragiAPIKey.init)
         },
         maxConnectionsLoader: @escaping MaxConnectionsLoader = {
-            AppSettings.maxConnectionsPerHost(defaultValue: 8)
+            AppSettings.maxConnectionsPerHost()
         },
         clientFactory: @escaping ClientFactory = { configuration in
             LANraragiClient(configuration: configuration)
@@ -103,11 +103,7 @@ private final class ClientProviderInvalidationGenerations: @unchecked Sendable {
 
     func advance(for profileID: Profile.ID) {
         lock.withLock {
-            generationsByProfileID[profileID] = currentValue(for: profileID) &+ 1
+            generationsByProfileID[profileID, default: 0] &+= 1
         }
-    }
-
-    private func currentValue(for profileID: Profile.ID) -> UInt64 {
-        generationsByProfileID[profileID, default: 0]
     }
 }

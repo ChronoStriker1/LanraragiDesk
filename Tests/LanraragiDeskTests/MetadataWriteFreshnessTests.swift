@@ -231,8 +231,7 @@ final class MetadataWriteFreshnessTests: XCTestCase {
             englishTitle: "Japanese Title",
             detectedLanguage: "japanese",
             beforeTags: "tag:old",
-            afterTags: "tag:old, language:japanese, japanese_title:日本語タイトル",
-            shouldUpdate: true
+            afterTags: "tag:old, language:japanese, japanese_title:日本語タイトル"
         )
         let planURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("title-norm-test-\(UUID().uuidString).jsonl")

@@ -9,11 +9,10 @@ enum AppSettings {
     static let defaultTagMinWeight = 2
     static let defaultTagTTLHours = 24
 
-    static func maxConnectionsPerHost(defaultValue: Int = 8) -> Int {
+    static func maxConnectionsPerHost() -> Int {
         let v = UserDefaults.standard.integer(forKey: maxConnectionsKey)
         // `integer(forKey:)` returns 0 if unset.
-        let clamped = max(1, min(32, v == 0 ? defaultValue : v))
-        return clamped
+        return max(1, min(32, v == 0 ? 8 : v))
     }
 
     static func tagMinWeight(defaults: UserDefaults = .standard) -> Int {

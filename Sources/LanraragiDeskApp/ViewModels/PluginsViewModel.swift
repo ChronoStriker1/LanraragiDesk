@@ -311,7 +311,7 @@ final class PluginsViewModel: ObservableObject {
             baseURL: profile.baseURL,
             apiKey: apiKey,
             acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
+            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
         ))
     }
 }

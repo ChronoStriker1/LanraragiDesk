@@ -31,12 +31,7 @@ protocol TitleTranslationProviderClient: Sendable {
 
 struct OpenAITranslationProviderClient: TitleTranslationProviderClient {
     let apiKey: String
-    private let service: OpenAITranslationService
-
-    init(apiKey: String, service: OpenAITranslationService = OpenAITranslationService()) {
-        self.apiKey = apiKey
-        self.service = service
-    }
+    private let service = OpenAITranslationService()
 
     func translateBatch(
         model: String,

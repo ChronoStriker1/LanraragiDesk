@@ -553,7 +553,7 @@ actor ArchiveLoader {
             baseURL: profile.baseURL,
             apiKey: apiKeyString.map(LANraragiAPIKey.init),
             acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
+            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
         ))
         clientByProfileID[profile.id] = client
         return client

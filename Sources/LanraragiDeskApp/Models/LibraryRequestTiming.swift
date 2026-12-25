@@ -1,32 +1,10 @@
 import Foundation
 
-enum LibraryRequestTimingCategory: String, CaseIterable, Sendable {
-    case search
-    case archivePage
-    case metadata
-
-    var title: String {
-        switch self {
-        case .search: return "Search"
-        case .archivePage: return "Archive page"
-        case .metadata: return "Metadata"
-        }
-    }
-}
-
 enum LibraryRequestTimingOperation: String, CaseIterable, Sendable {
     case search
     case archivePage
     case metadataRefresh
     case metadataUpdate
-
-    var category: LibraryRequestTimingCategory {
-        switch self {
-        case .search: return .search
-        case .archivePage: return .archivePage
-        case .metadataRefresh, .metadataUpdate: return .metadata
-        }
-    }
 
     var title: String {
         switch self {
@@ -68,8 +46,6 @@ struct LibraryRequestTiming: Identifiable, Equatable, Sendable {
     let outcome: LibraryRequestTimingOutcome
     let completedAt: Date
 
-    var category: LibraryRequestTimingCategory { operation.category }
-
     init(
         id: UUID = UUID(),
         operation: LibraryRequestTimingOperation,
@@ -90,7 +66,7 @@ struct LibraryRequestTimingHistory: Equatable, Sendable {
     private(set) var entries: [LibraryRequestTiming] = []
 
     init(capacity: Int = 12) {
-        self.capacity = max(1, capacity)
+        self.capacity = capacity
     }
 
     mutating func record(_ timing: LibraryRequestTiming) {

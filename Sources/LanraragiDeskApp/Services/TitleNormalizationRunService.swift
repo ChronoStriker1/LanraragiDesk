@@ -10,7 +10,6 @@ struct TitleNormalizationPlan: Sendable {
         let detectedLanguage: String
         let beforeTags: String
         let afterTags: String
-        let shouldUpdate: Bool
 
         init(
             arcid: String,
@@ -18,8 +17,7 @@ struct TitleNormalizationPlan: Sendable {
             englishTitle: String,
             detectedLanguage: String,
             beforeTags: String,
-            afterTags: String,
-            shouldUpdate: Bool
+            afterTags: String
         ) {
             self.id = arcid
             self.arcid = arcid
@@ -28,7 +26,6 @@ struct TitleNormalizationPlan: Sendable {
             self.detectedLanguage = detectedLanguage
             self.beforeTags = beforeTags
             self.afterTags = afterTags
-            self.shouldUpdate = shouldUpdate
         }
     }
 
@@ -40,14 +37,6 @@ struct TitleNormalizationPlan: Sendable {
 }
 
 struct TitleNormalizationProgress: Sendable {
-    enum Stage: String, Sendable {
-        case scanning
-        case translating
-        case applying
-        case finished
-    }
-
-    let stage: Stage
     let scanned: Int
     let candidates: Int
     let translated: Int
@@ -104,15 +93,15 @@ actor TitleNormalizationRunService {
         let translationClient = try await makeTranslationClient(config: translationConfig)
         let chunkSize = translationConfig.provider == .codexCLI ? codexTranslationChunkSize : translationChunkSize
         let maxConcurrentChunks = translationConfig.provider == .codexCLI ? codexMaxConcurrentTranslationChunks : maxConcurrentTranslationChunks
-        report(.init(stage: .scanning, scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Loading archive IDs…"))
+        report(.init(scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Loading archive IDs…"))
         let arcids = try await loadAllArcids(client: client)
 
-        report(.init(stage: .scanning, scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Loading metadata snapshot…"))
+        report(.init(scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Loading metadata snapshot…"))
         let snapshot = try await loadSnapshot(client: client, arcids: arcids, report: report)
 
         let candidates = snapshot.filter { shouldConsiderForTranslation(title: $0.title, tags: $0.tags) }
         if candidates.isEmpty {
-            report(.init(stage: .finished, scanned: snapshot.count, candidates: 0, translated: 0, applied: 0, failed: 0, message: "No translation candidates found."))
+            report(.init(scanned: snapshot.count, candidates: 0, translated: 0, applied: 0, failed: 0, message: "No translation candidates found."))
             return TitleNormalizationPlan(snapshotCount: snapshot.count, candidateCount: 0, itemCount: 0, planFilePath: "", previewItems: [])
         }
 
@@ -126,7 +115,6 @@ actor TitleNormalizationRunService {
 
         let chunks = chunkedCandidates(candidates, maxItems: chunkSize)
         report(.init(
-            stage: .translating,
             scanned: snapshot.count,
             candidates: candidates.count,
             translated: 0,
@@ -143,7 +131,6 @@ actor TitleNormalizationRunService {
                 let chunk = chunks[index]
                 inFlightCount += 1
                 report(.init(
-                    stage: .translating,
                     scanned: snapshot.count,
                     candidates: candidates.count,
                     translated: translatedBefore,
@@ -181,7 +168,7 @@ actor TitleNormalizationRunService {
                             detectedLanguage: detected
                         )
                         let shouldUpdate = result.shouldTranslate && detected != "english" && finalTitle != entry.title
-                        let hasTagChange = Self.normalizeTags(entry.tags) != Self.normalizeTags(adjusted)
+                        let hasTagChange = PluginMetadataSupport.deduplicatedTags(entry.tags) != PluginMetadataSupport.deduplicatedTags(adjusted)
                         if shouldUpdate || hasTagChange {
                             updates.append(.init(
                                 arcid: entry.arcid,
@@ -189,8 +176,7 @@ actor TitleNormalizationRunService {
                                 englishTitle: finalTitle,
                                 detectedLanguage: detected,
                                 beforeTags: entry.tags,
-                                afterTags: adjusted,
-                                shouldUpdate: true
+                                afterTags: adjusted
                             ))
                         }
                     }
@@ -221,7 +207,6 @@ actor TitleNormalizationRunService {
                 plannedCount += outcome.updates.count
 
                 report(.init(
-                    stage: .translating,
                     scanned: snapshot.count,
                     candidates: candidates.count,
                     translated: translatedCount,
@@ -238,7 +223,6 @@ actor TitleNormalizationRunService {
         }
 
         report(.init(
-            stage: .finished,
             scanned: snapshot.count,
             candidates: candidates.count,
             translated: translatedCount,
@@ -265,7 +249,7 @@ actor TitleNormalizationRunService {
     ) async -> TitleNormalizationApplyResult {
         let planFileURL = URL(fileURLWithPath: plan.planFilePath)
         guard FileManager.default.fileExists(atPath: planFileURL.path) else {
-            report(.init(stage: .finished, scanned: plan.snapshotCount, candidates: plan.candidateCount, translated: plan.candidateCount, applied: 0, failed: 1, message: "Plan file missing. Run dry-run again."))
+            report(.init(scanned: plan.snapshotCount, candidates: plan.candidateCount, translated: plan.candidateCount, applied: 0, failed: 1, message: "Plan file missing. Run dry-run again."))
             return .init(successCount: 0, failures: [.init(arcid: "plan", reason: "Plan file missing.")])
         }
 
@@ -273,12 +257,12 @@ actor TitleNormalizationRunService {
         do {
             items = try loadSelectedPlanItems(in: planFileURL, onlyArcids: onlyArcids)
         } catch {
-            report(.init(stage: .finished, scanned: plan.snapshotCount, candidates: plan.candidateCount, translated: plan.candidateCount, applied: 0, failed: 1, message: "Failed to read plan file."))
+            report(.init(scanned: plan.snapshotCount, candidates: plan.candidateCount, translated: plan.candidateCount, applied: 0, failed: 1, message: "Failed to read plan file."))
             return .init(successCount: 0, failures: [.init(arcid: "plan", reason: ErrorPresenter.short(error))])
         }
 
         if items.isEmpty {
-            report(.init(stage: .finished, scanned: plan.snapshotCount, candidates: plan.candidateCount, translated: plan.candidateCount, applied: 0, failed: 0, message: "Nothing to apply."))
+            report(.init(scanned: plan.snapshotCount, candidates: plan.candidateCount, translated: plan.candidateCount, applied: 0, failed: 0, message: "Nothing to apply."))
             return .init(successCount: 0, failures: [])
         }
 
@@ -316,7 +300,7 @@ actor TitleNormalizationRunService {
                             report(progress)
                         } catch {
                             let reason = ErrorPresenter.short(error)
-                            let progress = await counter.markFailed(reason: reason)
+                            let progress = await counter.markFailed()
                             report(progress)
                             await failureCollector.append(.init(arcid: item.arcid, reason: reason))
                         }
@@ -326,16 +310,14 @@ actor TitleNormalizationRunService {
         }
 
         let failures = await failureCollector.values()
-        let operationalFailures = failures.filter { $0.arcid != "plan" }
         // Count actual successes; items skipped by cancellation are neither.
         let successCount = await counter.appliedCount()
         report(.init(
-            stage: .finished,
             scanned: plan.snapshotCount,
             candidates: plan.candidateCount,
             translated: plan.candidateCount,
             applied: successCount,
-            failed: operationalFailures.count,
+            failed: failures.count,
             message: failures.isEmpty ? "Apply completed." : "Apply completed with failures."
         ))
 
@@ -384,7 +366,7 @@ actor TitleNormalizationRunService {
                         let entry = SnapshotEntry(
                             arcid: arcid,
                             title: (meta.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                            tags: Self.normalizeTags(meta.tags ?? "")
+                            tags: PluginMetadataSupport.deduplicatedTags(meta.tags ?? "")
                         )
                         local.append(entry)
                         if let progress = await counter.bump() {
@@ -417,7 +399,6 @@ actor TitleNormalizationRunService {
             do {
                 if attempt > 0 {
                     report(.init(
-                        stage: .translating,
                         scanned: snapshotCount,
                         candidates: candidateCount,
                         translated: translatedCount,
@@ -431,7 +412,6 @@ actor TitleNormalizationRunService {
                 attempt += 1
                 if Self.isTimeoutLike(error), items.count > 20 {
                     report(.init(
-                        stage: .translating,
                         scanned: snapshotCount,
                         candidates: candidateCount,
                         translated: translatedCount,
@@ -467,7 +447,6 @@ actor TitleNormalizationRunService {
                 }
                 let delay = UInt64(attempt * 400_000_000)
                 report(.init(
-                    stage: .translating,
                     scanned: snapshotCount,
                     candidates: candidateCount,
                     translated: translatedCount,
@@ -484,14 +463,7 @@ actor TitleNormalizationRunService {
         if let codexError = error as? CodexCLITranslationService.ServiceError, case .timedOut = codexError {
             return true
         }
-        if let runnerError = error as? ProcessRunner.RunnerError, case .timedOut = runnerError {
-            return true
-        }
         if let urlError = error as? URLError, urlError.code == .timedOut {
-            return true
-        }
-        let ns = error as NSError
-        if ns.domain == NSURLErrorDomain && ns.code == URLError.timedOut.rawValue {
             return true
         }
         return false
@@ -524,7 +496,7 @@ actor TitleNormalizationRunService {
 
         let isASCIIOnly = trimmed.unicodeScalars.allSatisfy(\.isASCII)
 
-        let lowerTags = Self.splitTags(tags).map { $0.lowercased() }
+        let lowerTags = TagParsing.tokens(tags).map { $0.lowercased() }
         let hasEnglishTag = lowerTags.contains("language:english")
         let hasTranslatedTag = lowerTags.contains("language:translated")
         if hasEnglishTag && !hasTranslatedTag {
@@ -535,7 +507,6 @@ actor TitleNormalizationRunService {
             return false
         }
 
-        // Non-ASCII titles are always candidates.
         if !isASCIIOnly {
             return true
         }
@@ -597,7 +568,6 @@ actor TitleNormalizationRunService {
         value
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)
-            .filter { !$0.isEmpty }
     }
 
     private static func normalizeLanguage(_ raw: String) -> String {
@@ -621,16 +591,11 @@ actor TitleNormalizationRunService {
     }
 
     static func adjustTags(tags: String, originalTitle: String, detectedLanguage: String) -> String {
-        var tokens = splitTags(tags)
-        let lower = Set(tokens.map { $0.lowercased() })
+        var tokens = TagParsing.tokens(tags)
 
         let hasAnyLanguageTag = tokens.contains { $0.lowercased().hasPrefix("language:") }
-        let hasEnglishOrTranslated = lower.contains("language:english") || lower.contains("language:translated")
-
-        if !hasAnyLanguageTag && !(hasEnglishOrTranslated && detectedLanguage == "romanji") {
-            if let languageTag = languageTag(for: detectedLanguage) {
-                tokens = addUnique(tag: languageTag, to: tokens)
-            }
+        if !hasAnyLanguageTag, let languageTag = languageTag(for: detectedLanguage) {
+            tokens.append(languageTag)
         }
 
         if let namespace = originalTitleNamespace(for: detectedLanguage) {
@@ -644,12 +609,12 @@ actor TitleNormalizationRunService {
                     .replacingOccurrences(of: "\n", with: " ")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !sanitizedTitle.isEmpty {
-                    tokens = addUnique(tag: "\(namespace):\(sanitizedTitle)", to: tokens)
+                    tokens.append("\(namespace):\(sanitizedTitle)")
                 }
             }
         }
 
-        return normalizeTags(tokens.joined(separator: ", "))
+        return PluginMetadataSupport.deduplicatedTags(tokens.joined(separator: ", "))
     }
 
     private static func languageTag(for detectedLanguage: String) -> String? {
@@ -680,49 +645,18 @@ actor TitleNormalizationRunService {
         }
     }
 
-    private static func splitTags(_ tags: String) -> [String] {
-        TagParsing.tokens(tags)
-    }
-
-    private static func normalizeTags(_ tags: String) -> String {
-        var seen: Set<String> = []
-        var ordered: [String] = []
-
-        for token in splitTags(tags) {
-            let key = token.lowercased()
-            if seen.insert(key).inserted {
-                ordered.append(token)
-            }
-        }
-
-        return ordered.joined(separator: ", ")
-    }
-
-    private static func addUnique(tag: String, to tags: [String]) -> [String] {
-        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return tags }
-        if tags.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-            return tags
-        }
-        return tags + [trimmed]
-    }
-
     private func makeClient(profile: Profile) throws -> LANraragiClient {
-        let account = "apiKey.\(profile.id.uuidString)"
-        guard let apiKeyString = try KeychainService.getString(account: account) else {
-            throw ArchiveLoader.ArchiveLoaderError.missingAPIKey
-        }
+        let apiKey = try APIKeyCredential.load(profileID: profile.id)
 
         return LANraragiClient(configuration: .init(
             baseURL: profile.baseURL,
-            apiKey: LANraragiAPIKey(apiKeyString),
+            apiKey: apiKey,
             acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
+            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
         ))
     }
 
     private func chunkedCandidates(_ entries: [SnapshotEntry], maxItems: Int) -> [[SnapshotEntry]] {
-        guard maxItems > 0 else { return [entries] }
         var chunks: [[SnapshotEntry]] = []
         chunks.reserveCapacity((entries.count / maxItems) + 1)
 
@@ -777,22 +711,20 @@ actor TitleNormalizationRunService {
     }
 
     private func loadSelectedPlanItems(in url: URL, onlyArcids: Set<String>?) throws -> [TitleNormalizationPlan.Item] {
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
         var out: [TitleNormalizationPlan.Item] = []
-        try withPlanFileReader(url: url) { reader in
-            while let item = try reader.nextItem() {
-                if let onlyArcids, !onlyArcids.contains(item.arcid) {
-                    continue
-                }
-                out.append(item)
+        for rawLine in data.split(separator: 0x0A) {
+            if rawLine.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) {
+                continue
             }
+            let item = try decoder.decode(TitleNormalizationPlan.Item.self, from: Data(rawLine))
+            if let onlyArcids, !onlyArcids.contains(item.arcid) {
+                continue
+            }
+            out.append(item)
         }
         return out
-    }
-
-    private func withPlanFileReader<T>(url: URL, _ body: (PlanFileReader) throws -> T) throws -> T {
-        let reader = try PlanFileReader(url: url)
-        defer { try? reader.close() }
-        return try body(reader)
     }
 }
 
@@ -814,61 +746,6 @@ private final class PlanFileWriter {
 
     func close() throws {
         try handle.close()
-    }
-}
-
-private final class PlanFileReader {
-    private let handle: FileHandle
-    private var buffer = Data()
-    private let decoder = JSONDecoder()
-    private let chunkSize = 64 * 1024
-
-    init(url: URL) throws {
-        handle = try FileHandle(forReadingFrom: url)
-    }
-
-    func nextItem() throws -> TitleNormalizationPlan.Item? {
-        while true {
-            if let newline = buffer.firstIndex(of: 0x0A) {
-                let line = Data(buffer[..<newline])
-                buffer.removeSubrange(...newline)
-                if let item = try decodeLine(line) {
-                    return item
-                }
-                continue
-            }
-
-            let chunk = try handle.read(upToCount: chunkSize) ?? Data()
-            if chunk.isEmpty {
-                if buffer.isEmpty {
-                    return nil
-                }
-                let final = buffer
-                buffer.removeAll(keepingCapacity: false)
-                return try decodeLine(final)
-            }
-            buffer.append(chunk)
-        }
-    }
-
-    func close() throws {
-        try handle.close()
-    }
-
-    private func decodeLine(_ line: Data) throws -> TitleNormalizationPlan.Item? {
-        if line.isEmpty {
-            return nil
-        }
-        if isWhitespaceOnly(line) {
-            return nil
-        }
-        return try decoder.decode(TitleNormalizationPlan.Item.self, from: line)
-    }
-
-    private func isWhitespaceOnly(_ data: Data) -> Bool {
-        data.allSatisfy { byte in
-            byte == 0x20 || byte == 0x09 || byte == 0x0D || byte == 0x0A
-        }
     }
 }
 
@@ -912,7 +789,6 @@ private actor ScanCounter {
         scanned += 1
         if scanned % 25 == 0 || scanned == total {
             return .init(
-                stage: .scanning,
                 scanned: scanned,
                 candidates: 0,
                 translated: 0,
@@ -941,7 +817,6 @@ private actor ProgressCounter {
     func markApplied() -> TitleNormalizationProgress {
         applied += 1
         return .init(
-            stage: .applying,
             scanned: 0,
             candidates: total,
             translated: total,
@@ -951,11 +826,9 @@ private actor ProgressCounter {
         )
     }
 
-    func markFailed(reason: String) -> TitleNormalizationProgress {
-        _ = reason
+    func markFailed() -> TitleNormalizationProgress {
         failed += 1
         return .init(
-            stage: .applying,
             scanned: 0,
             candidates: total,
             translated: total,

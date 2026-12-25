@@ -95,7 +95,7 @@ final class AppModel: ObservableObject {
                 baseURL: profile.baseURL,
                 apiKey: apiKey,
                 acceptLanguage: profile.language,
-                maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
+                maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
             ))
             let info = try await client.getServerInfo()
             connectionStatus = .ok(info)

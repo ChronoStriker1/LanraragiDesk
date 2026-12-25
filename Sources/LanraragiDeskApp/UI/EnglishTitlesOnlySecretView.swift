@@ -15,7 +15,7 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
     @Published var statusText: String?
     @Published var modelStatusText: String?
     @Published var providerStatusText: String?
-    @Published var progress = TitleNormalizationProgress(stage: .finished, scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Idle")
+    @Published var progress = TitleNormalizationProgress(scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Idle")
     @Published var plan: TitleNormalizationPlan?
     @Published var failures: [TitleNormalizationApplyResult.Failure] = []
     @Published var eventLog: [String] = []
@@ -151,7 +151,7 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
         failures = []
         eventLog = []
         appendLog("Dry run started with \(selectedProvider.displayName) using model \(selectedModel).")
-        progress = .init(stage: .scanning, scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Preparing…")
+        progress = .init(scanned: 0, candidates: 0, translated: 0, applied: 0, failed: 0, message: "Preparing…")
 
         activeTask = Task { [weak self] in
             guard let self else { return }
@@ -213,7 +213,7 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
         guard let run = beginRun() else { return }
         statusText = mode == .all ? "Applying updates…" : "Retrying failed updates…"
         appendLog(mode == .all ? "Apply started." : "Retry failed started.")
-        progress = .init(stage: .applying, scanned: 0, candidates: plan.itemCount, translated: plan.itemCount, applied: 0, failed: 0, message: "Starting apply…")
+        progress = .init(scanned: 0, candidates: plan.itemCount, translated: plan.itemCount, applied: 0, failed: 0, message: "Starting apply…")
         if mode == .all {
             failures = []
         }

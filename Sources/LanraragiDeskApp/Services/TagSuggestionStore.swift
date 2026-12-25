@@ -62,13 +62,7 @@ actor TagSuggestionStore {
         let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
-        do {
-            try await ensureLoaded(profile: profile, settings: settings)
-        } catch {
-            // No suggestions available.
-            let baseKey = profile.baseURL.absoluteString
-            lastErrorByBaseURL[baseKey] = ErrorPresenter.short(error)
-        }
+        try? await ensureLoaded(profile: profile, settings: settings)
 
         let baseKey = profile.baseURL.absoluteString
         guard let entry = cacheByBaseURL[baseKey] else { return [] }
@@ -107,12 +101,7 @@ actor TagSuggestionStore {
     }
 
     func prewarm(profile: Profile, settings: Settings) async {
-        do {
-            try await ensureLoaded(profile: profile, settings: settings)
-        } catch {
-            let baseKey = profile.baseURL.absoluteString
-            lastErrorByBaseURL[baseKey] = ErrorPresenter.short(error)
-        }
+        try? await ensureLoaded(profile: profile, settings: settings)
     }
 
     func lastError(profile: Profile) -> String? {
@@ -121,13 +110,13 @@ actor TagSuggestionStore {
 
     private func ensureLoaded(profile: Profile, settings: Settings) async throws {
         let baseKey = profile.baseURL.absoluteString
-        if let entry = cacheByBaseURL[baseKey], isFresh(entry: entry, settings: settings) {
+        if let entry = cacheByBaseURL[baseKey], isFresh(fetchedAt: entry.fetchedAt, minWeight: entry.minWeight, settings: settings) {
             lastErrorByBaseURL[baseKey] = nil
             return
         }
 
         let disk = loadFromDisk(baseURL: profile.baseURL)
-        if let disk, isFreshDisk(disk: disk, settings: settings) {
+        if let disk, isFresh(fetchedAt: disk.fetchedAt, minWeight: disk.minWeight, settings: settings) {
             cacheByBaseURL[baseKey] = makeCacheEntry(from: disk)
             lastErrorByBaseURL[baseKey] = nil
             return
@@ -136,15 +125,9 @@ actor TagSuggestionStore {
         _ = try await sharedServerLoad(profile: profile, settings: settings, staleDisk: disk)
     }
 
-    private func isFresh(entry: CacheEntry, settings: Settings) -> Bool {
-        if entry.minWeight != settings.minWeight { return false }
-        let age = Int(Date().timeIntervalSince(entry.fetchedAt))
-        return age <= settings.ttlSeconds
-    }
-
-    private func isFreshDisk(disk: CacheFile, settings: Settings) -> Bool {
-        if disk.minWeight != settings.minWeight { return false }
-        let age = Int(Date().timeIntervalSince(disk.fetchedAt))
+    private func isFresh(fetchedAt: Date, minWeight: Int, settings: Settings) -> Bool {
+        if minWeight != settings.minWeight { return false }
+        let age = Int(Date().timeIntervalSince(fetchedAt))
         return age <= settings.ttlSeconds
     }
 
@@ -198,16 +181,7 @@ actor TagSuggestionStore {
     }
 
     private func fetchFromServer(profile: Profile, settings: Settings) async throws -> CacheEntry {
-        let account = "apiKey.\(profile.id.uuidString)"
-        let apiKeyString = try KeychainService.getString(account: account)
-        let apiKey = apiKeyString.map { LANraragiAPIKey($0) }
-
-        let client = LANraragiClient(configuration: .init(
-            baseURL: profile.baseURL,
-            apiKey: apiKey,
-            acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
-        ))
+        let client = try await LANraragiClientProvider.shared.client(for: profile)
 
         let stats = try await client.getDatabaseStats(minWeight: settings.minWeight)
 
@@ -226,13 +200,11 @@ actor TagSuggestionStore {
             }
         }
 
-        // Highest weight first, then alphabetically.
         out.sort { a, b in
             if a.weight != b.weight { return a.weight > b.weight }
             return a.value.localizedCaseInsensitiveCompare(b.value) == .orderedAscending
         }
 
-        // De-dupe while preserving order.
         var seen: Set<String> = []
         var uniq: [Suggestion] = []
         uniq.reserveCapacity(out.count)

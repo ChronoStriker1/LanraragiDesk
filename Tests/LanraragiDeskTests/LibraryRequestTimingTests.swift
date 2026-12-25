@@ -4,14 +4,6 @@ import XCTest
 @testable import LanraragiDesk
 
 final class LibraryRequestTimingTests: XCTestCase {
-    func testOperationsMapToThreeUserFacingCategories() {
-        XCTAssertEqual(LibraryRequestTimingOperation.search.category, .search)
-        XCTAssertEqual(LibraryRequestTimingOperation.archivePage.category, .archivePage)
-        XCTAssertEqual(LibraryRequestTimingOperation.metadataRefresh.category, .metadata)
-        XCTAssertEqual(LibraryRequestTimingOperation.metadataUpdate.category, .metadata)
-        XCTAssertEqual(Set(LibraryRequestTimingCategory.allCases).count, 3)
-    }
-
     func testDurationFormattingUsesReadableScales() {
         XCTAssertEqual(LibraryRequestTimingFormatter.duration(.milliseconds(482)), "482 ms")
         XCTAssertEqual(LibraryRequestTimingFormatter.duration(.milliseconds(1_234)), "1.23 s")
@@ -44,15 +36,6 @@ final class LibraryRequestTimingTests: XCTestCase {
 
         XCTAssertEqual(history.entries, [third, second])
         XCTAssertEqual(history.entries.map(\.outcome), [.superseded, .failed])
-    }
-
-    func testNonPositiveCapacityStillRetainsLatestEntry() {
-        var history = LibraryRequestTimingHistory(capacity: 0)
-        history.record(timing(id: 1, operation: .search, outcome: .succeeded))
-        history.record(timing(id: 2, operation: .archivePage, outcome: .succeeded))
-
-        XCTAssertEqual(history.capacity, 1)
-        XCTAssertEqual(history.entries.map(\.operation), [.archivePage])
     }
 
     private func timing(

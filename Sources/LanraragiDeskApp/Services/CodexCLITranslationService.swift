@@ -30,46 +30,23 @@ struct CodexCLITranslationService: TitleTranslationProviderClient {
         }
     }
 
-    private let runnerTimeout: TimeInterval
-    private let workingDirectoryURL: URL
-
-    init(
-        runnerTimeout: TimeInterval = 300,
-        workingDirectoryURL: URL = FileManager.default.temporaryDirectory
-    ) {
-        self.runnerTimeout = runnerTimeout
-        self.workingDirectoryURL = workingDirectoryURL
-    }
-
     func validateEnvironment() async throws {
         let codexURL = try resolveCodexExecutableURL()
-
-        do {
-            let login = try await runCodex(
-                executableURL: codexURL,
-                arguments: ["login", "status"],
-                stdin: nil,
-                timeout: 30
-            )
-            let combined = [login.stdout, login.stderr].joined(separator: "\n").lowercased()
-            if login.terminationStatus != 0 {
-                if combined.contains("not logged in") {
-                    throw ServiceError.notLoggedIn
-                }
-                throw ServiceError.invocationFailed(Self.bestErrorMessage(stdout: login.stdout, stderr: login.stderr))
-            }
-            guard combined.contains("logged in") else {
+        let login = try await runCodex(
+            executableURL: codexURL,
+            arguments: ["login", "status"],
+            stdin: nil,
+            timeout: 30
+        )
+        let combined = [login.stdout, login.stderr].joined(separator: "\n").lowercased()
+        if login.terminationStatus != 0 {
+            if combined.contains("not logged in") {
                 throw ServiceError.notLoggedIn
             }
-        } catch let error as ServiceError {
-            throw error
-        } catch let error as ProcessRunner.RunnerError {
-            if case .timedOut = error {
-                throw ServiceError.timedOut
-            }
-            throw ServiceError.invocationFailed(error.localizedDescription)
-        } catch {
-            throw ServiceError.invocationFailed(error.localizedDescription)
+            throw ServiceError.invocationFailed(Self.bestErrorMessage(stdout: login.stdout, stderr: login.stderr))
+        }
+        guard combined.contains("logged in") else {
+            throw ServiceError.notLoggedIn
         }
     }
 
@@ -90,32 +67,22 @@ struct CodexCLITranslationService: TitleTranslationProviderClient {
         defer { try? FileManager.default.removeItem(at: schemaURL) }
         let codexURL = try resolveCodexExecutableURL()
 
-        let result: ProcessRunner.Result
-        do {
-            result = try await runCodex(
-                executableURL: codexURL,
-                arguments: [
-                    "exec",
-                    "--json",
-                    "--ephemeral",
-                    "--skip-git-repo-check",
-                    "--sandbox", "read-only",
-                    "-c", "suppress_unstable_features_warning=true",
-                    "--model", model,
-                    "--output-schema", schemaURL.path,
-                    "-"
-                ],
-                stdin: prompt,
-                timeout: runnerTimeout
-            )
-        } catch let error as ProcessRunner.RunnerError {
-            if case .timedOut = error {
-                throw ServiceError.timedOut
-            }
-            throw ServiceError.invocationFailed(error.localizedDescription)
-        } catch {
-            throw ServiceError.invocationFailed(error.localizedDescription)
-        }
+        let result = try await runCodex(
+            executableURL: codexURL,
+            arguments: [
+                "exec",
+                "--json",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "--sandbox", "read-only",
+                "-c", "suppress_unstable_features_warning=true",
+                "--model", model,
+                "--output-schema", schemaURL.path,
+                "-"
+            ],
+            stdin: prompt,
+            timeout: 300
+        )
 
         guard result.terminationStatus == 0 else {
             let message = Self.bestErrorMessage(stdout: result.stdout, stderr: result.stderr)
@@ -139,14 +106,23 @@ struct CodexCLITranslationService: TitleTranslationProviderClient {
         stdin: String?,
         timeout: TimeInterval
     ) async throws -> ProcessRunner.Result {
-        try await ProcessRunner.run(
-            executableURL: executableURL,
-            arguments: arguments,
-            currentDirectoryURL: workingDirectoryURL,
-            environment: processEnvironment(),
-            stdin: stdin,
-            timeout: timeout
-        )
+        do {
+            return try await ProcessRunner.run(
+                executableURL: executableURL,
+                arguments: arguments,
+                currentDirectoryURL: FileManager.default.temporaryDirectory,
+                environment: processEnvironment(),
+                stdin: stdin,
+                timeout: timeout
+            )
+        } catch let error as ProcessRunner.RunnerError {
+            if case .timedOut = error {
+                throw ServiceError.timedOut
+            }
+            throw ServiceError.invocationFailed(error.localizedDescription)
+        } catch {
+            throw ServiceError.invocationFailed(error.localizedDescription)
+        }
     }
 
     private func resolveCodexExecutableURL() throws -> URL {

@@ -37,12 +37,10 @@ enum ErrorPresenter {
                 return "Bad URL"
             case .invalidResponse:
                 return "Bad response"
-            case .httpStatus(let code, _):
+            case .httpStatus(let code, let body):
                 if code == 404 { return "Missing" }
-                if case .httpStatus(_, let body) = e, let body, !body.isEmpty {
-                    if let msg = extractMessage(fromHTTPBody: body) {
-                        return "HTTP \(code): \(msg)"
-                    }
+                if let body, !body.isEmpty, let msg = extractMessage(fromHTTPBody: body) {
+                    return "HTTP \(code): \(msg)"
                 }
                 return "HTTP \(code)"
             case .decoding:

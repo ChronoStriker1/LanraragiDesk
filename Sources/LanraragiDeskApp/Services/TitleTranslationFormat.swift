@@ -46,7 +46,7 @@ enum TitleTranslationFormat {
     static func payloadJSON(items: [OpenAITranslationService.BatchItem]) throws -> String {
         let promptItems = items.map { ["arcid": $0.arcid, "title": $0.title] }
         let data = try JSONSerialization.data(withJSONObject: promptItems, options: [.sortedKeys])
-        return String(data: data, encoding: .utf8) ?? "[]"
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Decodes a provider's `{ "items": [...] }` response payload.

@@ -1,7 +1,7 @@
 import Foundation
 import LanraragiKit
 
-struct TankoubonReaderContext: Hashable, Codable {
+struct TankoubonReaderContext: Hashable {
     let tankID: String
     let name: String
     let archives: [String]
@@ -32,30 +32,6 @@ struct TankoubonReaderContext: Hashable, Codable {
                 guard let title = metadata.title else { return }
                 titles[metadata.arcid] = title
             }
-        )
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case tankID
-        case name
-        case archives
-        case archiveTitles
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let decodedArchives = Self.orderedUniqueArchives(
-            try container.decode([String].self, forKey: .archives)
-        )
-        let decodedTankID = try container.decode(String.self, forKey: .tankID)
-        let decodedName = try container.decode(String.self, forKey: .name)
-        tankID = decodedTankID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedName = decodedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        name = trimmedName.isEmpty ? "Tankoubon" : trimmedName
-        archives = decodedArchives
-        archiveTitles = Self.normalizedTitles(
-            try container.decodeIfPresent([String: String].self, forKey: .archiveTitles) ?? [:],
-            validArchives: Set(decodedArchives)
         )
     }
 
@@ -114,7 +90,7 @@ struct TankoubonReaderContext: Hashable, Codable {
     }
 }
 
-struct ReaderRoute: Hashable, Codable {
+struct ReaderRoute: Hashable {
     var profileID: UUID
     var arcid: String
     var tank: TankoubonReaderContext?
@@ -130,20 +106,5 @@ struct ReaderRoute: Hashable, Codable {
         self.arcid = arcid
         self.tank = tank
         self.startAtLastPage = startAtLastPage
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case profileID
-        case arcid
-        case tank
-        case startAtLastPage
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        profileID = try container.decode(UUID.self, forKey: .profileID)
-        arcid = try container.decode(String.self, forKey: .arcid)
-        tank = try container.decodeIfPresent(TankoubonReaderContext.self, forKey: .tank)
-        startAtLastPage = try container.decodeIfPresent(Bool.self, forKey: .startAtLastPage) ?? false
     }
 }

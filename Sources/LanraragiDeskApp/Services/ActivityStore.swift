@@ -42,7 +42,7 @@ final class ActivityStore: ObservableObject {
         do {
             try await persistence.flush(events: snapshot, revision: snapshotRevision)
         } catch {
-            logPersistenceError(error)
+            ActivityLogPersistence.log(error: error, fileURL: fileURL)
         }
     }
 
@@ -68,14 +68,6 @@ final class ActivityStore: ObservableObject {
         Task { [persistence] in
             await persistence.schedule(events: snapshot, revision: snapshotRevision)
         }
-    }
-
-    private func logPersistenceError(_ error: Error) {
-        NSLog(
-            "ActivityStore: failed to persist activity log at %@: %@",
-            fileURL.path,
-            String(describing: error)
-        )
     }
 
     private func enriched(_ event: ActivityEvent) -> ActivityEvent {
@@ -120,13 +112,11 @@ final class ActivityStore: ObservableObject {
             out["status"] = bulletParts[2]
         }
 
-        if out["job"] == nil {
-            if let range = raw.range(of: "job ", options: [.caseInsensitive]) {
-                let suffix = raw[range.upperBound...]
-                let job = suffix.prefix { $0.isNumber }
-                if !job.isEmpty {
-                    out["job"] = String(job)
-                }
+        if let range = raw.range(of: "job ", options: [.caseInsensitive]) {
+            let suffix = raw[range.upperBound...]
+            let job = suffix.prefix { $0.isNumber }
+            if !job.isEmpty {
+                out["job"] = String(job)
             }
         }
 

@@ -57,10 +57,9 @@ enum AsyncImageDownsampler {
     static func decode(
         _ data: Data,
         maxPixelSize: Int,
-        metadata: ImageDecodeMetadata = .none,
-        priority: TaskPriority = .userInitiated
+        metadata: ImageDecodeMetadata = .none
     ) async throws -> AsyncDecodedImage {
-        try await run(priority: priority) {
+        try await run {
             let pixelSize = metadata == .pixelSize
                 ? ImageDownsampler.pixelSize(from: data)
                 : nil
@@ -80,11 +79,10 @@ enum AsyncImageDownsampler {
     /// to the worker. The checks on both sides prevent a completed stale decode from being
     /// committed after its owning SwiftUI task has been cancelled.
     static func run<Value: Sendable>(
-        priority: TaskPriority = .userInitiated,
         operation: @escaping @Sendable () throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
-        let worker = Task.detached(priority: priority) {
+        let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let value = try operation()
             try Task.checkCancellation()

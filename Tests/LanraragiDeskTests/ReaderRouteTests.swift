@@ -75,56 +75,6 @@ final class ReaderRouteTests: XCTestCase {
         XCTAssertNil(makeContext(archives: []).readerRoute(profileID: profileID))
     }
 
-    func testReaderRouteRoundTripsTankContextAndLastPageFlag() throws {
-        let route = try XCTUnwrap(
-            makeContext(archives: ["a", "b"]).readerRoute(
-                profileID: UUID(),
-                startingAt: "b",
-                startAtLastPage: true
-            )
-        )
-
-        let data = try JSONEncoder().encode(route)
-        let decoded = try JSONDecoder().decode(ReaderRoute.self, from: data)
-
-        XCTAssertEqual(decoded, route)
-    }
-
-    func testReaderRouteDecodesLegacyPayloadWithDefaults() throws {
-        let profileID = UUID()
-        let data = try JSONSerialization.data(withJSONObject: [
-            "profileID": profileID.uuidString,
-            "arcid": "legacy-archive",
-        ])
-
-        let route = try JSONDecoder().decode(ReaderRoute.self, from: data)
-
-        XCTAssertEqual(route.profileID, profileID)
-        XCTAssertEqual(route.arcid, "legacy-archive")
-        XCTAssertNil(route.tank)
-        XCTAssertFalse(route.startAtLastPage)
-    }
-
-    func testTankContextDecodesLegacyPayloadWithoutArchiveTitles() throws {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "tankID": "TANK_1",
-            "name": "Volume 1",
-            "archives": ["a", "b"],
-        ])
-
-        let context = try JSONDecoder().decode(TankoubonReaderContext.self, from: data)
-
-        XCTAssertEqual(context.archiveTitles, [:])
-        XCTAssertEqual(context.displayTitle(for: "b", position: 2), "Archive 2")
-    }
-
-    func testPlainArchiveRouteDefaultsToFirstPageWithoutTankContext() {
-        let route = ReaderRoute(profileID: UUID(), arcid: "archive")
-
-        XCTAssertNil(route.tank)
-        XCTAssertFalse(route.startAtLastPage)
-    }
-
     func testProfileReaderURLPreservesServerBasePath() {
         let withSubpath = Profile(name: "Sub", baseURL: URL(string: "https://lanraragi.example/lrr")!)
         XCTAssertEqual(
