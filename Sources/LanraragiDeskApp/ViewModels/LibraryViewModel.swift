@@ -233,6 +233,7 @@ final class LibraryViewModel: ObservableObject {
                 sort = .title
                 bannerText = "Server doesn’t support sorting by date added; using Title instead."
             }
+            errorText = nil
             apply(resp: result.response)
             return reachedEnd ? .reachedEnd : .loaded
         } catch {

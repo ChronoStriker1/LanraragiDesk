@@ -259,6 +259,31 @@ final class LibraryViewModelGenerationTests: XCTestCase {
         XCTAssertEqual(viewModel.arcids, ["second-1"])
     }
 
+    func testSuccessfulRetryInSameGenerationClearsErrorText() async throws {
+        let loader = ControlledLibraryPageLoader()
+        let viewModel = makeViewModel(loader: loader)
+        let profile = makeProfile()
+
+        let page1 = Task { await viewModel.loadMore(profile: profile) }
+        await loader.waitForRequestCount(1)
+        await loader.succeed(call: 0, arcids: ["arc-1"], recordsFiltered: 2)
+        _ = await page1.value
+        XCTAssertNil(viewModel.errorText)
+
+        let failedPage2 = Task { await viewModel.loadMore(profile: profile) }
+        await loader.waitForRequestCount(2)
+        await loader.fail(call: 1, error: TestLoadError.staleFailure)
+        _ = await failedPage2.value
+        XCTAssertNotNil(viewModel.errorText)
+
+        let retryPage2 = Task { await viewModel.loadMore(profile: profile) }
+        await loader.waitForRequestCount(3)
+        await loader.succeed(call: 2, arcids: ["arc-2"], recordsFiltered: 2)
+        _ = await retryPage2.value
+        XCTAssertNil(viewModel.errorText)
+        XCTAssertEqual(viewModel.arcids, ["arc-1", "arc-2"])
+    }
+
     private func makeViewModel(loader: ControlledLibraryPageLoader) -> LibraryViewModel {
         LibraryViewModel(pageLoader: { _, request in
             try await loader.load(request: request)
