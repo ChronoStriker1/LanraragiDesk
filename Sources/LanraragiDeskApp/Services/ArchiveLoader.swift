@@ -92,9 +92,11 @@ actor ArchiveLoader {
         case missingAPIKey
     }
 
+    typealias CredentialLoader = @Sendable (UUID) throws -> String?
+
     private let limiter = AsyncLimiter(limit: 4)
 
-    private var apiKeyByProfileID: [UUID: String] = [:]
+    private var apiKeyByProfileID: [UUID: String?] = [:]
     private var clientByProfileID: [UUID: LANraragiClient] = [:]
     private var clientGenerationByProfileID: [UUID: UInt64] = [:]
 
@@ -110,9 +112,16 @@ actor ArchiveLoader {
 
     private let maxCachedBytes = 8 * 1024 * 1024
     private let fetchOverrides: ArchiveLoaderFetchOverrides?
+    private let credentialLoader: CredentialLoader
 
-    init(fetchOverrides: ArchiveLoaderFetchOverrides? = nil) {
+    init(
+        fetchOverrides: ArchiveLoaderFetchOverrides? = nil,
+        credentialLoader: @escaping CredentialLoader = { profileID in
+            try KeychainService.getString(account: "apiKey.\(profileID.uuidString)")
+        }
+    ) {
         self.fetchOverrides = fetchOverrides
+        self.credentialLoader = credentialLoader
         bytesCache.totalCostLimit = 512 * 1024 * 1024 // ~512MB
     }
 
@@ -544,26 +553,23 @@ actor ArchiveLoader {
         clientGenerationByProfileID[profileID, default: 0]
     }
 
-    private func makeClient(profile: Profile) throws -> LANraragiClient {
+    func makeClient(profile: Profile) throws -> LANraragiClient {
         if let cached = clientByProfileID[profile.id] {
             return cached
         }
 
-        let apiKeyString: String
+        let apiKeyString: String?
         if let cached = apiKeyByProfileID[profile.id] {
             apiKeyString = cached
         } else {
-            let account = "apiKey.\(profile.id.uuidString)"
-            guard let loaded = try KeychainService.getString(account: account) else {
-                throw ArchiveLoaderError.missingAPIKey
-            }
+            let loaded = try credentialLoader(profile.id)
             apiKeyString = loaded
             apiKeyByProfileID[profile.id] = loaded
         }
 
         let client = LANraragiClient(configuration: .init(
             baseURL: profile.baseURL,
-            apiKey: LANraragiAPIKey(apiKeyString),
+            apiKey: apiKeyString.map(LANraragiAPIKey.init),
             acceptLanguage: profile.language,
             maxConnectionsPerHost: AppSettings.maxConnectionsPerHost(defaultValue: 8)
         ))
