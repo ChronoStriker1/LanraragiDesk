@@ -19,7 +19,6 @@ actor ThumbnailLoader {
     private var inflight = ArchiveLoaderInFlightRegistry<ThumbnailKey, Data>()
     private var apiKeyByProfileID: [UUID: String?] = [:]
     private var clientByProfileID: [UUID: LANraragiClient] = [:]
-    private var clientGenerationByProfileID: [UUID: UInt64] = [:]
     private let fetchOverride: ThumbnailLoaderFetchOverride?
     private let credentialLoader: CredentialLoader
 
@@ -38,13 +37,12 @@ actor ThumbnailLoader {
         let key = ThumbnailKey(profileID: profile.id, arcid: arcid)
         let cacheKeyString = key.cacheKey
         let cacheKey = cacheKeyString as NSString
-        let generation = clientGeneration(for: profile.id)
 
         if let data = cache.object(forKey: cacheKey) {
             return Data(referencing: data)
         }
 
-        if let operation = inflight[key], operation.generation == generation {
+        if let operation = inflight[key] {
             return try await operation.task.value
         }
 
@@ -65,28 +63,17 @@ actor ThumbnailLoader {
             }
         }
 
-        let operation = inflight.insert(task, for: key, generation: generation)
+        let operation = inflight.insert(task, for: key)
 
         do {
             let bytes = try await task.value
-            if clientGeneration(for: profile.id) == generation,
-               inflight.removeValue(
-                   for: key,
-                   ownedBy: operation.id,
-                   generation: generation
-               ) {
+            if inflight.removeValue(for: key, ownedBy: operation.id) {
                 cache.setObject(bytes as NSData, forKey: cacheKey, cost: bytes.count)
                 cacheKeysByProfileID[profile.id, default: []].insert(cacheKeyString)
             }
             return bytes
         } catch {
-            if clientGeneration(for: profile.id) == generation {
-                inflight.removeValue(
-                    for: key,
-                    ownedBy: operation.id,
-                    generation: generation
-                )
-            }
+            inflight.removeValue(for: key, ownedBy: operation.id)
             throw error
         }
     }
@@ -101,17 +88,12 @@ actor ThumbnailLoader {
     /// Drops the cached client, API key, and thumbnail cache for a profile.
     /// Call after the profile's base URL or API key changes.
     func invalidateClient(profileID: UUID) {
-        clientGenerationByProfileID[profileID] = clientGeneration(for: profileID) &+ 1
         apiKeyByProfileID[profileID] = nil
         clientByProfileID[profileID] = nil
         for key in cacheKeysByProfileID.removeValue(forKey: profileID) ?? [] {
             cache.removeObject(forKey: key as NSString)
         }
         inflight.cancelAndRemoveAll { $0.profileID == profileID }
-    }
-
-    private func clientGeneration(for profileID: UUID) -> UInt64 {
-        clientGenerationByProfileID[profileID, default: 0]
     }
 
     func makeClient(profile: Profile) throws -> LANraragiClient {

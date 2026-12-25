@@ -3,7 +3,6 @@ import LanraragiKit
 
 struct ArchiveLoaderInFlightOperation<Value: Sendable>: Sendable {
     let id: UUID
-    let generation: UInt64
     let task: Task<Value, Error>
 }
 
@@ -17,12 +16,10 @@ struct ArchiveLoaderInFlightRegistry<Key: Hashable, Value: Sendable> {
     @discardableResult
     mutating func insert(
         _ task: Task<Value, Error>,
-        for key: Key,
-        generation: UInt64 = 0
+        for key: Key
     ) -> ArchiveLoaderInFlightOperation<Value> {
         let operation = ArchiveLoaderInFlightOperation(
             id: UUID(),
-            generation: generation,
             task: task
         )
         operations[key] = operation
@@ -32,11 +29,9 @@ struct ArchiveLoaderInFlightRegistry<Key: Hashable, Value: Sendable> {
     @discardableResult
     mutating func removeValue(
         for key: Key,
-        ownedBy id: UUID,
-        generation: UInt64? = nil
+        ownedBy id: UUID
     ) -> Bool {
         guard let operation = operations[key], operation.id == id else { return false }
-        if let generation, operation.generation != generation { return false }
         operations[key] = nil
         return true
     }
