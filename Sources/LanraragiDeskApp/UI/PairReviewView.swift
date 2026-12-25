@@ -408,7 +408,6 @@ private struct PairCompareView: View {
 
     @State private var confirmDeleteArcid: String?
     @State private var activeInlineEditorSide: InlineEditorSide?
-    @State private var isInlineEditorVisible: Bool = false
     @State private var metaA: ArchiveMetadata?
     @State private var metaB: ArchiveMetadata?
     @State private var pagesScrollMinY: CGFloat = 0
@@ -426,7 +425,7 @@ private struct PairCompareView: View {
             let expandedTop = max(240, min(maxTopFromMinPages, available * 0.82))
             // Collapsed state keeps header + metadata; Tags collapse away.
             let collapsedTop = max(200, min(expandedTop, available * 0.34))
-            let topHeight = isInlineEditorVisible ? expandedTop : (isDetailsCollapsed ? collapsedTop : expandedTop)
+            let topHeight = activeInlineEditorSide != nil ? expandedTop : (isDetailsCollapsed ? collapsedTop : expandedTop)
 
             VStack(alignment: .leading, spacing: 8) {
                 if let pageCoverStatusText, !pageCoverStatusText.isEmpty {
@@ -493,7 +492,6 @@ private struct PairCompareView: View {
             isDetailsCollapsed = false
             pageCoverStatusText = nil
             coverUpdateInFlightArcids = []
-            isInlineEditorVisible = false
             activeInlineEditorSide = nil
             metaA = nil
             metaB = nil
@@ -505,7 +503,7 @@ private struct PairCompareView: View {
             metaB = loadedB
         }
         .onChange(of: pagesScrollMinY) { _, v in
-            if isInlineEditorVisible {
+            if activeInlineEditorSide != nil {
                 return
             }
             // Hysteresis avoids flicker around the top of the pages grid.
@@ -542,7 +540,6 @@ private struct PairCompareView: View {
                         onEdit: {
                             isDetailsCollapsed = false
                             activeInlineEditorSide = .left
-                            isInlineEditorVisible = true
                         },
                         onNotMatch: { markNotMatchAndAdvance() },
                         onDelete: { confirmDeleteArcid = pair.arcidA }
@@ -573,7 +570,6 @@ private struct PairCompareView: View {
                         onEdit: {
                             isDetailsCollapsed = false
                             activeInlineEditorSide = .right
-                            isInlineEditorVisible = true
                         },
                         onNotMatch: { markNotMatchAndAdvance() },
                         onDelete: { confirmDeleteArcid = pair.arcidB }
@@ -585,12 +581,12 @@ private struct PairCompareView: View {
             }
             .scrollIndicators(.visible)
 
-            if isInlineEditorVisible, let side = activeInlineEditorSide {
+            if let side = activeInlineEditorSide {
                 inlineEditor(for: side, topHeight: topHeight)
                     .transition(side == .left ? .move(edge: .leading) : .move(edge: .trailing))
             }
         }
-        .animation(.snappy(duration: 0.2), value: isInlineEditorVisible)
+        .animation(.snappy(duration: 0.2), value: activeInlineEditorSide != nil)
     }
 
     private func markNotMatchAndAdvance() {
@@ -620,22 +616,19 @@ private struct PairCompareView: View {
                 if updated.arcid == pair.arcidA { metaA = updated }
                 if updated.arcid == pair.arcidB { metaB = updated }
                 withAnimation(.snappy(duration: 0.18)) {
-                    isInlineEditorVisible = false
+                    activeInlineEditorSide = nil
                 }
-                activeInlineEditorSide = nil
             },
             onDelete: { deletingArcid in
                 try await deleteArchive(deletingArcid)
                 reportError(nil)
-                isInlineEditorVisible = false
                 activeInlineEditorSide = nil
                 goNext(deletingArcid)
             },
             onCancel: {
                 withAnimation(.snappy(duration: 0.18)) {
-                    isInlineEditorVisible = false
+                    activeInlineEditorSide = nil
                 }
-                activeInlineEditorSide = nil
             },
             onRequestTiming: nil,
             isEmbedded: true
