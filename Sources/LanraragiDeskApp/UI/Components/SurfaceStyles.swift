@@ -3,13 +3,12 @@ import SwiftUI
 /// Shared geometry so cards, sidebar rows, and empty states stay in step.
 enum AppSurface {
     static let cardRadius: CGFloat = 16
-    static let cardPadding: CGFloat = 18
     static let rowRadius: CGFloat = 8
 }
 
 extension View {
     /// Material panel with a hairline border and a soft lift, for grouped content.
-    func cardSurface(padding: CGFloat = AppSurface.cardPadding) -> some View {
+    func cardSurface(padding: CGFloat) -> some View {
         modifier(CardSurface(padding: padding, elevated: true))
     }
 

@@ -7,193 +7,23 @@ import XCTest
 
 @MainActor
 final class CoverThumbInvalidationTests: XCTestCase {
-    func testLoadOwnershipOnlyPermitsCurrentUncancelledGeneration() {
-        let request = CoverThumbRequestKey(
-            profileID: UUID(),
-            arcid: "archive-a",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let current = CoverThumbLoadToken(request: request)
-
-        XCTAssertTrue(
-            CoverThumbLoadOwnership.permitsWrite(
-                active: current,
-                candidate: current,
-                isCancelled: false
-            )
-        )
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.permitsWrite(
-                active: current,
-                candidate: current,
-                isCancelled: true
-            )
-        )
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.permitsWrite(
-                active: nil,
-                candidate: current,
-                isCancelled: false
-            )
-        )
-    }
-
     func testDecodedOutcomeSetsErrorWhenThumbnailDecodeReturnsNil() {
-        let failed = CoverThumbLoadOwnership.decodedOutcome(for: nil)
+        let failed = CoverThumb.decodedOutcome(for: nil)
         XCTAssertNil(failed.image)
         XCTAssertEqual(failed.errorText, "Decode failed")
 
         let validImage = NSImage(size: NSSize(width: 8, height: 8))
-        let succeeded = CoverThumbLoadOwnership.decodedOutcome(for: validImage)
+        let succeeded = CoverThumb.decodedOutcome(for: validImage)
         XCTAssertTrue(succeeded.image === validImage)
         XCTAssertNil(succeeded.errorText)
-    }
-
-    func testLoadOwnershipRejectsStaleCompletionWithSameRequestKey() {
-        let request = CoverThumbRequestKey(
-            profileID: UUID(),
-            arcid: "archive-a",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let stale = CoverThumbLoadToken(
-            request: request,
-            generation: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        )
-        let replacement = CoverThumbLoadToken(
-            request: request,
-            generation: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-        )
-
-        XCTAssertNotEqual(stale, replacement)
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.permitsWrite(
-                active: replacement,
-                candidate: stale,
-                isCancelled: false
-            )
-        )
-    }
-
-    func testLoadOwnershipRejectsCompletionForDifferentArchive() {
-        let profileID = UUID()
-        let firstRequest = CoverThumbRequestKey(
-            profileID: profileID,
-            arcid: "archive-a",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let replacementRequest = CoverThumbRequestKey(
-            profileID: profileID,
-            arcid: "archive-b",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let stale = CoverThumbLoadToken(request: firstRequest)
-        let replacement = CoverThumbLoadToken(request: replacementRequest)
-
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.permitsWrite(
-                active: replacement,
-                candidate: stale,
-                isCancelled: false
-            )
-        )
-    }
-
-    func testCommitGateOnlyInvokesMutationForCurrentUncancelledLoad() {
-        let request = CoverThumbRequestKey(
-            profileID: UUID(),
-            arcid: "archive-a",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let stale = CoverThumbLoadToken(
-            request: request,
-            generation: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-        )
-        let replacement = CoverThumbLoadToken(
-            request: request,
-            generation: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-        )
-        var mutationCount = 0
-        let recordImageAndCacheMutation = { mutationCount += 1 }
-
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.commitIfCurrent(
-                active: replacement,
-                candidate: stale,
-                isCancelled: false,
-                mutation: recordImageAndCacheMutation
-            )
-        )
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.commitIfCurrent(
-                active: replacement,
-                candidate: replacement,
-                isCancelled: true,
-                mutation: recordImageAndCacheMutation
-            )
-        )
-        XCTAssertFalse(
-            CoverThumbLoadOwnership.commitIfCurrent(
-                active: nil,
-                candidate: replacement,
-                isCancelled: false,
-                mutation: recordImageAndCacheMutation
-            )
-        )
-        XCTAssertEqual(mutationCount, 0)
-
-        XCTAssertTrue(
-            CoverThumbLoadOwnership.commitIfCurrent(
-                active: replacement,
-                candidate: replacement,
-                isCancelled: false,
-                mutation: recordImageAndCacheMutation
-            )
-        )
-        XCTAssertEqual(mutationCount, 1)
     }
 
     func testRequestKeysIsolateProfilesAndRevisions() {
         let profileA = UUID()
         let profileB = UUID()
-        let base = CoverThumbRequestKey(
-            profileID: profileA,
-            arcid: "shared-arcid",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let otherProfile = CoverThumbRequestKey(
-            profileID: profileB,
-            arcid: "shared-arcid",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let updated = CoverThumbRequestKey(
-            profileID: profileA,
-            arcid: "shared-arcid",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 1
-        )
+        let base = makeRequest(profileID: profileA)
+        let otherProfile = makeRequest(profileID: profileB)
+        let updated = makeRequest(profileID: profileA, revision: 1)
 
         XCTAssertNotEqual(base, otherProfile)
         XCTAssertNotEqual(base.cacheKey, otherProfile.cacheKey)
@@ -237,22 +67,8 @@ final class CoverThumbInvalidationTests: XCTestCase {
         let store = CoverThumbInvalidationStore()
         let profileA = UUID()
         let profileB = UUID()
-        let targetBase = CoverThumbRequestKey(
-            profileID: profileA,
-            arcid: "shared-arcid",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
-        let targetRevision = CoverThumbRequestKey(
-            profileID: profileA,
-            arcid: "shared-arcid",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 1
-        )
+        let targetBase = makeRequest(profileID: profileA)
+        let targetRevision = makeRequest(profileID: profileA, revision: 1)
         let targetSizeVariant = CoverThumbRequestKey(
             profileID: profileA,
             arcid: "shared-arcid",
@@ -261,29 +77,37 @@ final class CoverThumbInvalidationTests: XCTestCase {
             reloadToken: 3,
             revision: 0
         )
-        let otherIdentity = CoverThumbRequestKey(
-            profileID: profileB,
-            arcid: "shared-arcid",
-            size: CGSize(width: 56, height: 72),
-            contentInset: 4,
-            reloadToken: 0,
-            revision: 0
-        )
+        let otherIdentity = makeRequest(profileID: profileB)
         let image = NSImage(size: CGSize(width: 8, height: 8))
 
         for request in [targetBase, targetRevision, targetSizeVariant, otherIdentity] {
-            CoverThumbCacheTestSupport.insert(image, for: request)
-            XCTAssertTrue(CoverThumbCacheTestSupport.contains(request))
+            CoverThumbCache.insert(image, for: request)
+            XCTAssertNotNil(CoverThumbCache.image(for: request))
         }
 
         store.invalidate(profileID: profileA, arcid: "shared-arcid")
 
-        XCTAssertFalse(CoverThumbCacheTestSupport.contains(targetBase))
-        XCTAssertFalse(CoverThumbCacheTestSupport.contains(targetRevision))
-        XCTAssertFalse(CoverThumbCacheTestSupport.contains(targetSizeVariant))
-        XCTAssertTrue(CoverThumbCacheTestSupport.contains(otherIdentity))
+        XCTAssertNil(CoverThumbCache.image(for: targetBase))
+        XCTAssertNil(CoverThumbCache.image(for: targetRevision))
+        XCTAssertNil(CoverThumbCache.image(for: targetSizeVariant))
+        XCTAssertNotNil(CoverThumbCache.image(for: otherIdentity))
 
         store.invalidate(profileID: profileB, arcid: "shared-arcid")
-        XCTAssertFalse(CoverThumbCacheTestSupport.contains(otherIdentity))
+        XCTAssertNil(CoverThumbCache.image(for: otherIdentity))
+    }
+
+    private func makeRequest(
+        profileID: UUID = UUID(),
+        arcid: String = "shared-arcid",
+        revision: UInt64 = 0
+    ) -> CoverThumbRequestKey {
+        CoverThumbRequestKey(
+            profileID: profileID,
+            arcid: arcid,
+            size: CGSize(width: 56, height: 72),
+            contentInset: 4,
+            reloadToken: 0,
+            revision: revision
+        )
     }
 }

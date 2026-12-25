@@ -12,7 +12,7 @@ struct MainPageCarouselsView: View {
     @StateObject private var vm = MainPageCarouselsViewModel()
     @State private var expanded: Bool = false
     @AppStorage("library.mainPageCarousels.selectedKind") private var selectedKindRaw: String = MainPageCarouselKind.newArchives.rawValue
-    @State private var editingMeta: EditorRoute?
+    @State private var editingMeta: LibraryView.EditorRoute?
 
     private var selectedKind: MainPageCarouselKind {
         MainPageCarouselKind(rawValue: selectedKindRaw) ?? .newArchives
@@ -46,14 +46,10 @@ struct MainPageCarouselsView: View {
                 }
 
                 MainPageCarouselSection(
-                    kind: selectedKind,
                     state: vm.state(for: selectedKind),
                     profile: profile,
-                    onRefresh: {
-                        vm.reload(profile: profile, archives: appModel.archives, kind: selectedKind)
-                    },
                     onEditMetadata: { arcid in
-                        editingMeta = EditorRoute(arcid: arcid)
+                        editingMeta = LibraryView.EditorRoute(arcid: arcid)
                     }
                 )
                 .environmentObject(appModel)
@@ -109,11 +105,6 @@ struct MainPageCarouselsView: View {
             .environmentObject(appModel)
         }
     }
-}
-
-private struct EditorRoute: Identifiable, Hashable {
-    let arcid: String
-    var id: String { arcid }
 }
 
 @MainActor
@@ -191,10 +182,8 @@ final class MainPageCarouselsViewModel: ObservableObject {
 private struct MainPageCarouselSection: View {
     @EnvironmentObject private var appModel: AppModel
 
-    let kind: MainPageCarouselKind
     let state: MainPageCarouselsViewModel.CarouselState
     let profile: Profile
-    let onRefresh: () -> Void
     let onEditMetadata: (String) -> Void
 
     var body: some View {
@@ -273,27 +262,16 @@ private struct MainPageCarouselCard: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if hoveringCover || hoveringSelectionControl || appModel.selection.contains(metadata.arcid) {
-                        Button {
-                            appModel.selection.toggle(metadata.arcid)
-                        } label: {
-                            Image(systemName: appModel.selection.contains(metadata.arcid) ? "checkmark.circle.fill" : "circle")
-                                .imageScale(.large)
-                                .foregroundStyle(appModel.selection.contains(metadata.arcid) ? .green : .white)
-                                .padding(8)
-                                .background(.black.opacity(0.22))
-                                .clipShape(Circle())
-                                .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Select for batch operations")
-                        .onHover { hovering in
-                            hoveringSelectionControl = hovering
-                        }
+                        CoverSelectionButton(
+                            isSelected: appModel.selection.contains(metadata.arcid),
+                            isHovering: $hoveringSelectionControl,
+                            onToggle: { appModel.selection.toggle(metadata.arcid) }
+                        )
                         .padding(8)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if let d = MainPageCarouselMetadataHelpers.dateAdded(metadata) {
+                    if let d = ArchiveMetaHelpers.dateAdded(metadata) {
                         CoverBadge(text: Self.dateFormatter.string(from: d), font: .caption2.monospacedDigit().weight(.bold))
                             .padding(8)
                     }
@@ -456,48 +434,10 @@ private struct MainPageCarouselCard: View {
 
 }
 
-private struct CoverBadge: View {
-    let text: String
-    var background: Color = .black.opacity(0.55)
-    var foreground: Color = .white
-    var font: Font = .caption.monospacedDigit().weight(.bold)
-
-    var body: some View {
-        ZStack {
-            Group {
-                Text(text).offset(x: -1, y: 0)
-                Text(text).offset(x: 1, y: 0)
-                Text(text).offset(x: 0, y: -1)
-                Text(text).offset(x: 0, y: 1)
-            }
-            .font(font)
-            .foregroundStyle(.black.opacity(0.9))
-
-            Text(text)
-                .font(font)
-                .foregroundStyle(foreground)
-        }
-        .lineLimit(1)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(background)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .allowsHitTesting(false)
-    }
-}
-
 private enum MainPageCarouselMetadataHelpers {
-    static func dateAdded(_ meta: ArchiveMetadata) -> Date? {
-        if let d = meta.dateAdded {
-            return d
-        }
-        guard let tags = meta.tags else { return nil }
-        return TagParsing.parseDateAddedTag(tags)
-    }
-
     static func compareByDateDescending(_ lhs: ArchiveMetadata, _ rhs: ArchiveMetadata) -> Bool {
-        let leftDate = dateAdded(lhs)
-        let rightDate = dateAdded(rhs)
+        let leftDate = ArchiveMetaHelpers.dateAdded(lhs)
+        let rightDate = ArchiveMetaHelpers.dateAdded(rhs)
 
         switch (leftDate, rightDate) {
         case let (l?, r?):

@@ -86,9 +86,6 @@ struct LibraryListRowsCache {
             }
         }
 
-        if lhs.sourceIndex != rhs.sourceIndex {
-            return lhs.sourceIndex < rhs.sourceIndex
-        }
-        return lhs.arcid < rhs.arcid
+        return lhs.sourceIndex < rhs.sourceIndex
     }
 }

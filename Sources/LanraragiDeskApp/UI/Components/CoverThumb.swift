@@ -36,50 +36,6 @@ struct CoverThumbRequestKey: Hashable, Sendable {
     }
 }
 
-struct CoverThumbLoadToken: Hashable, Sendable {
-    let request: CoverThumbRequestKey
-    let generation: UUID
-
-    init(request: CoverThumbRequestKey, generation: UUID = UUID()) {
-        self.request = request
-        self.generation = generation
-    }
-}
-
-enum CoverThumbLoadOwnership {
-    static func permitsWrite(
-        active: CoverThumbLoadToken?,
-        candidate: CoverThumbLoadToken,
-        isCancelled: Bool
-    ) -> Bool {
-        !isCancelled && active == candidate
-    }
-
-    static func decodedOutcome(for image: NSImage?) -> (image: NSImage?, errorText: String?) {
-        if let image {
-            return (image, nil)
-        }
-        return (nil, "Decode failed")
-    }
-
-    @MainActor
-    @discardableResult
-    static func commitIfCurrent(
-        active: CoverThumbLoadToken?,
-        candidate: CoverThumbLoadToken,
-        isCancelled: Bool,
-        mutation: () -> Void
-    ) -> Bool {
-        guard permitsWrite(
-            active: active,
-            candidate: candidate,
-            isCancelled: isCancelled
-        ) else { return false }
-        mutation()
-        return true
-    }
-}
-
 private final class CoverThumbCacheEntry: NSObject {
     let token = UUID()
     let key: String
@@ -124,7 +80,7 @@ private final class CoverThumbCacheIndex: NSObject, NSCacheDelegate, @unchecked 
 }
 
 @MainActor
-private enum CoverThumbCache {
+enum CoverThumbCache {
     // Cache decoded thumbnails so tab switching doesn't force reload/spinners.
     // NSCache is thread-safe and auto-purges under memory pressure.
     private static let index = CoverThumbCacheIndex()
@@ -181,17 +137,6 @@ private enum CoverThumbCache {
 }
 
 @MainActor
-enum CoverThumbCacheTestSupport {
-    static func insert(_ image: NSImage, for request: CoverThumbRequestKey) {
-        CoverThumbCache.insert(image, for: request)
-    }
-
-    static func contains(_ request: CoverThumbRequestKey) -> Bool {
-        CoverThumbCache.image(for: request) != nil
-    }
-}
-
-@MainActor
 final class CoverThumbInvalidationStore {
     static let shared = CoverThumbInvalidationStore()
 
@@ -223,9 +168,16 @@ struct CoverThumb: View {
     private let invalidationPublisher: AnyPublisher<Void, Never>
     @State private var image: NSImage?
     @State private var errorText: String?
-    @State private var activeLoad: CoverThumbLoadToken?
+    @State private var loadOwnership = ImageLoadOwnership()
     @State private var task: Task<Void, Never>?
     @State private var revision: UInt64 = 0
+
+    static func decodedOutcome(for image: NSImage?) -> (image: NSImage?, errorText: String?) {
+        if let image {
+            return (image, nil)
+        }
+        return (nil, "Decode failed")
+    }
 
     @AppStorage("thumbs.cropToFill") private var cropToFill: Bool = false
 
@@ -301,8 +253,7 @@ struct CoverThumb: View {
         }
         .task(id: request) {
             // Profile, archive, dimensions, caller reloads, and cover updates all identify the load.
-            let loadToken = CoverThumbLoadToken(request: request)
-            activeLoad = loadToken
+            let loadToken = loadOwnership.begin()
             task?.cancel()
             task = nil
             if let cached = CoverThumbCache.image(for: request) {
@@ -321,12 +272,8 @@ struct CoverThumb: View {
                     let decodedImage = ImageDownsampler.thumbnail(from: bytes, maxPixelSize: maxPixelSize)
                     try Task.checkCancellation()
                     _ = await MainActor.run {
-                        CoverThumbLoadOwnership.commitIfCurrent(
-                            active: activeLoad,
-                            candidate: loadToken,
-                            isCancelled: Task.isCancelled
-                        ) {
-                            let outcome = CoverThumbLoadOwnership.decodedOutcome(for: decodedImage)
+                        loadOwnership.performIfCurrent(loadToken) {
+                            let outcome = Self.decodedOutcome(for: decodedImage)
                             image = outcome.image
                             errorText = outcome.errorText
                             if let decodedImage = outcome.image {
@@ -339,11 +286,7 @@ struct CoverThumb: View {
                         return
                     }
                     _ = await MainActor.run {
-                        CoverThumbLoadOwnership.commitIfCurrent(
-                            active: activeLoad,
-                            candidate: loadToken,
-                            isCancelled: Task.isCancelled
-                        ) {
+                        loadOwnership.performIfCurrent(loadToken) {
                             image = nil
                             errorText = ErrorPresenter.short(error)
                         }
@@ -352,12 +295,67 @@ struct CoverThumb: View {
             }
         }
         .onDisappear {
-            activeLoad = nil
+            loadOwnership.invalidate()
             task?.cancel()
             task = nil
         }
         .onReceive(invalidationPublisher) {
             revision &+= 1
+        }
+    }
+}
+
+struct CoverBadge: View {
+    let text: String
+    var background: Color = .black.opacity(0.55)
+    var font: Font = .caption.monospacedDigit().weight(.bold)
+
+    var body: some View {
+        ZStack {
+            // Faux-stroke for readability on busy thumbnails.
+            Group {
+                Text(text).offset(x: -1, y: 0)
+                Text(text).offset(x: 1, y: 0)
+                Text(text).offset(x: 0, y: -1)
+                Text(text).offset(x: 0, y: 1)
+            }
+            .font(font)
+            .foregroundStyle(.black.opacity(0.9))
+
+            Text(text)
+                .font(font)
+                .foregroundStyle(.white)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(background)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .allowsHitTesting(false)
+    }
+}
+
+struct CoverSelectionButton: View {
+    let isSelected: Bool
+    @Binding var isHovering: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button {
+            onToggle()
+        } label: {
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .imageScale(.large)
+                .foregroundStyle(isSelected ? .green : .white)
+                .padding(8)
+                .background(.black.opacity(0.22))
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
+        }
+        .buttonStyle(.plain)
+        .help("Select for batch operations")
+        .onHover { hovering in
+            isHovering = hovering
         }
     }
 }

@@ -4,7 +4,6 @@ import LanraragiKit
 
 struct NotMatchesView: View {
     let profile: Profile
-    let embedded: Bool
 
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -15,18 +14,9 @@ struct NotMatchesView: View {
     @State private var confirmRemove: IndexStore.NotDuplicatePair?
     @State private var showClearAllConfirmation: Bool = false
 
-    init(profile: Profile, embedded: Bool = false) {
-        self.profile = profile
-        self.embedded = embedded
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !embedded {
-                header
-            } else {
-                embeddedHeader
-            }
+            header
 
             refreshStatus
 
@@ -46,7 +36,7 @@ struct NotMatchesView: View {
                         )
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: embedded ? 120 : 240)
+                .frame(maxWidth: .infinity, minHeight: 240)
             } else {
                 ScrollView(.horizontal) {
                     VStack(spacing: 0) {
@@ -74,14 +64,7 @@ struct NotMatchesView: View {
                     }
                     .frame(minWidth: NotMatchColumnLayout.minimumTableWidth)
                 }
-                .frame(maxHeight: embedded ? 320 : .infinity)
-            }
-        }
-        .padding(embedded ? 10 : 0)
-        .background {
-            if embedded {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.thinMaterial)
+                .frame(maxHeight: .infinity)
             }
         }
         .confirmationDialog(
@@ -208,30 +191,6 @@ struct NotMatchesView: View {
         }
     }
 
-    private var embeddedHeader: some View {
-        HStack(spacing: 10) {
-            Text("\(appModel.duplicates.notMatches.count) excluded pairs")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer(minLength: 0)
-
-            TextField("Search ID or time…", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 220)
-
-            Button("Undo") {
-                appModel.duplicates.undoLastNotDuplicateChange(profile: profile)
-            }
-            .disabled(!appModel.duplicates.hasUndoableNotMatchChange)
-
-            Button("Refresh") {
-                Task { await appModel.duplicates.loadAndPruneNotDuplicatePairs(profile: profile) }
-            }
-            .disabled(appModel.duplicates.isRefreshingNotMatches)
-        }
-    }
-
     @ViewBuilder
     private var refreshStatus: some View {
         if let message = appModel.duplicates.notMatchRefreshMessage {
@@ -242,13 +201,13 @@ struct NotMatchesView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, embedded ? 4 : 14)
+            .padding(.horizontal, 14)
         } else if let error = appModel.duplicates.notMatchRefreshError {
             Text(error)
                 .font(.caption)
                 .foregroundStyle(.red)
                 .textSelection(.enabled)
-                .padding(.horizontal, embedded ? 4 : 14)
+                .padding(.horizontal, 14)
         }
     }
 }

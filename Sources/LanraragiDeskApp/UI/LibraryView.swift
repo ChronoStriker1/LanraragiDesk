@@ -825,40 +825,7 @@ struct LibraryView: View {
                         )
                             .environmentObject(appModel)
                             .contextMenu {
-                                if LANraragiID.isTankoubon(arcid) {
-                                    Button("Read Tankoubon") {
-                                        readTankoubon(arcid)
-                                    }
-                                    Button("Edit Tankoubon…") {
-                                        tankEditor = TankEditorRoute(tankID: arcid)
-                                    }
-                                    Button("Open in Browser") {
-                                        openArchiveInBrowser(arcid)
-                                    }
-                                    Divider()
-                                    Button("Copy Tankoubon ID") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(arcid, forType: .string)
-                                    }
-                                } else {
-                                    Button("Open Reader") {
-                                        openReader(arcid)
-                                    }
-                                    Button("Open in Browser") {
-                                        openArchiveInBrowser(arcid)
-                                    }
-                                    Button("Edit Metadata…") {
-                                        editingMeta = EditorRoute(arcid: arcid)
-                                    }
-                                    Button("Add to Tankoubon…") {
-                                        tankPicker = TankPickerRoute(arcids: [arcid])
-                                    }
-                                    Divider()
-                                    Button("Copy Archive ID") {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(arcid, forType: .string)
-                                    }
-                                }
+                                archiveContextMenu(for: arcid)
                             }
                             .onAppear {
                                 if arcid == vm.arcids.last {
@@ -969,40 +936,7 @@ struct LibraryView: View {
                     }
                 }
                 .contextMenu {
-                    if LANraragiID.isTankoubon(row.arcid) {
-                        Button("Read Tankoubon") {
-                            readTankoubon(row.arcid)
-                        }
-                        Button("Edit Tankoubon…") {
-                            tankEditor = TankEditorRoute(tankID: row.arcid)
-                        }
-                        Button("Open in Browser") {
-                            openArchiveInBrowser(row.arcid)
-                        }
-                        Divider()
-                        Button("Copy Tankoubon ID") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(row.arcid, forType: .string)
-                        }
-                    } else {
-                        Button("Open Reader") {
-                            openReader(row.arcid)
-                        }
-                        Button("Open in Browser") {
-                            openArchiveInBrowser(row.arcid)
-                        }
-                        Button("Edit Metadata…") {
-                            editingMeta = EditorRoute(arcid: row.arcid)
-                        }
-                        Button("Add to Tankoubon…") {
-                            tankPicker = TankPickerRoute(arcids: [row.arcid])
-                        }
-                        Divider()
-                        Button("Copy Archive ID") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(row.arcid, forType: .string)
-                        }
-                    }
+                    archiveContextMenu(for: row.arcid)
                 }
             }
 
@@ -1053,6 +987,44 @@ struct LibraryView: View {
         .debugFrameNumber(2)
     }
 
+    @ViewBuilder
+    private func archiveContextMenu(for arcid: String) -> some View {
+        if LANraragiID.isTankoubon(arcid) {
+            Button("Read Tankoubon") {
+                readTankoubon(arcid)
+            }
+            Button("Edit Tankoubon…") {
+                tankEditor = TankEditorRoute(tankID: arcid)
+            }
+            Button("Open in Browser") {
+                openArchiveInBrowser(arcid)
+            }
+            Divider()
+            Button("Copy Tankoubon ID") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(arcid, forType: .string)
+            }
+        } else {
+            Button("Open Reader") {
+                openReader(arcid)
+            }
+            Button("Open in Browser") {
+                openArchiveInBrowser(arcid)
+            }
+            Button("Edit Metadata…") {
+                editingMeta = EditorRoute(arcid: arcid)
+            }
+            Button("Add to Tankoubon…") {
+                tankPicker = TankPickerRoute(arcids: [arcid])
+            }
+            Divider()
+            Button("Copy Archive ID") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(arcid, forType: .string)
+            }
+        }
+    }
+
     private func storeListMetadata(_ metadata: ArchiveMetadata, for arcid: String) {
         metaByArcid[arcid] = metadata
         listRowsCache.updateMetadata(
@@ -1068,28 +1040,21 @@ struct LibraryView: View {
         let q = info.lookupPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
         let minChars = 1
         guard q.count >= minChars else {
-            await MainActor.run {
-                tagSuggestions = []
-                tagSuggestionsLoading = false
-            }
+            tagSuggestions = []
+            tagSuggestionsLoading = false
             return
         }
-        await MainActor.run {
-            tagSuggestionsLoading = true
-            tagSuggestionStatusText = nil
-        }
+        tagSuggestionsLoading = true
+        tagSuggestionStatusText = nil
 
         let settings = AppSettings.tagSuggestionSettings()
 
         let sugg = await appModel.tagSuggestions.suggestions(profile: profile, settings: settings, prefix: q, limit: 20)
         let err = await appModel.tagSuggestions.lastError(profile: profile)
-        guard !Task.isCancelled else { return }
-        await MainActor.run {
-            guard !Task.isCancelled, queryDraft == expectedDraft else { return }
-            tagSuggestions = sugg
-            tagSuggestionStatusText = err
-            tagSuggestionsLoading = false
-        }
+        guard !Task.isCancelled, queryDraft == expectedDraft else { return }
+        tagSuggestions = sugg
+        tagSuggestionStatusText = err
+        tagSuggestionsLoading = false
     }
 
     private func applySuggestion(_ value: String) {
@@ -1197,10 +1162,7 @@ struct LibraryView: View {
         }
         flushBuf()
 
-        return parts
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -1227,7 +1189,7 @@ struct LibraryListRow: Identifiable, Hashable {
         return Self.dateFormatter.string(from: dateAdded)
     }
 
-    private static let dateFormatter: DateFormatter = {
+    fileprivate static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .none
@@ -1275,13 +1237,6 @@ private struct LibraryCard: View {
     private static let hoverOpenDelayNs: UInt64 = 140_000_000
     private static let hoverCloseDelayNs: UInt64 = 200_000_000
 
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f
-    }()
-
     private func openReaderFromCard() {
         showDetails = false
         onOpenReader()
@@ -1301,7 +1256,7 @@ private struct LibraryCard: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     if let d = ArchiveMetaHelpers.dateAdded(meta) {
-                        CoverBadge(text: Self.dateFormatter.string(from: d))
+                        CoverBadge(text: LibraryListRow.dateFormatter.string(from: d))
                             .padding(8)
                     }
                 }
@@ -1363,22 +1318,11 @@ private struct LibraryCard: View {
             if !LANraragiID.isTankoubon(arcid),
                hoveringCover || hoveringSelectionControl || appModel.selection.contains(arcid) {
                 // Keep selection as a separate button so the cover's single-click open stays reliable.
-                Button {
-                    appModel.selection.toggle(arcid)
-                } label: {
-                    Image(systemName: appModel.selection.contains(arcid) ? "checkmark.circle.fill" : "circle")
-                        .imageScale(.large)
-                        .foregroundStyle(appModel.selection.contains(arcid) ? .green : .white)
-                        .padding(8)
-                        .background(.black.opacity(0.22))
-                        .clipShape(Circle())
-                        .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
-                }
-                .buttonStyle(.plain)
-                .help("Select for batch operations")
-                .onHover { hovering in
-                    hoveringSelectionControl = hovering
-                }
+                CoverSelectionButton(
+                    isSelected: appModel.selection.contains(arcid),
+                    isHovering: $hoveringSelectionControl,
+                    onToggle: { appModel.selection.toggle(arcid) }
+                )
                 .padding(16)
             }
         }
@@ -1444,38 +1388,6 @@ private struct LibraryCard: View {
     }
 }
 
-private struct CoverBadge: View {
-    let text: String
-    var background: Color = .black.opacity(0.55)
-    var foreground: Color = .white
-    var font: Font = .caption.monospacedDigit().weight(.bold)
-
-    var body: some View {
-        ZStack {
-            // Faux-stroke for readability on busy thumbnails.
-            Group {
-                Text(text).offset(x: -1, y: 0)
-                Text(text).offset(x: 1, y: 0)
-                Text(text).offset(x: 0, y: -1)
-                Text(text).offset(x: 0, y: 1)
-            }
-            .font(font)
-            .foregroundStyle(.black.opacity(0.9))
-
-            Text(text)
-                .font(font)
-                .foregroundStyle(foreground)
-        }
-        .lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(background)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .allowsHitTesting(false)
-    }
-}
-
-
 private struct CategoryChip: View {
     let title: String
     let selected: Bool
@@ -1516,7 +1428,7 @@ private struct CategoryChip: View {
     }
 }
 
-private enum ArchiveMetaHelpers {
+enum ArchiveMetaHelpers {
     static func dateAdded(_ meta: ArchiveMetadata?) -> Date? {
         guard let meta else { return nil }
         if let d = meta.dateAdded { return d }
@@ -1532,20 +1444,5 @@ private enum ArchiveMetaHelpers {
     static func groups(_ meta: ArchiveMetadata?) -> [String] {
         guard let tags = meta?.tags else { return [] }
         return TagParsing.values(in: tags, namespace: "group")
-    }
-
-    static func artistGroupLine(_ meta: ArchiveMetadata?) -> String? {
-        guard let tags = meta?.tags else { return nil }
-        let artists = TagParsing.values(in: tags, namespace: "artist")
-        let groups = TagParsing.values(in: tags, namespace: "group")
-
-        var parts: [String] = []
-        if !artists.isEmpty {
-            parts.append("Artist: " + artists.joined(separator: ", "))
-        }
-        if !groups.isEmpty {
-            parts.append("Group: " + groups.joined(separator: ", "))
-        }
-        return parts.joined(separator: "  •  ")
     }
 }

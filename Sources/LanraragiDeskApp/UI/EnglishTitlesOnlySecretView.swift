@@ -78,11 +78,6 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
     }
 
     func refreshModels() async {
-        guard selectedProvider == .openAIAPI else {
-            modelStatusText = "Model refresh is only available in OpenAI API mode."
-            return
-        }
-
         let key = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             availableModels = Self.normalizedModels(Self.builtInModels(for: .openAIAPI), including: selectedModel)
@@ -121,11 +116,6 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
     }
 
     func startDryRun(profile: Profile) {
-        guard !isBusy else {
-            reportRunAlreadyActive()
-            return
-        }
-
         let translationConfig: TitleTranslationConfig
         switch selectedProvider {
         case .openAIAPI:
@@ -188,10 +178,6 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
     }
 
     func startApply(profile: Profile, archives: ArchiveLoader, mode: ApplyMode) {
-        guard !isBusy else {
-            reportRunAlreadyActive()
-            return
-        }
         guard let plan else {
             statusText = "Run dry-run first."
             return

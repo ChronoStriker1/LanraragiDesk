@@ -129,6 +129,16 @@ final class LibraryViewModel: ObservableObject {
         refresh(profile: profile)
     }
 
+    static func cleanAndSortCategories(_ raw: [LanraragiKit.Category]) -> [LanraragiKit.Category] {
+        raw
+            .map { LanraragiKit.Category(id: $0.id.trimmingCharacters(in: .whitespacesAndNewlines), name: $0.name.trimmingCharacters(in: .whitespacesAndNewlines), pinned: $0.pinned) }
+            .filter { !$0.id.isEmpty && !$0.name.isEmpty }
+            .sorted { a, b in
+                if a.pinned != b.pinned { return a.pinned && !b.pinned }
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+    }
+
     func loadCategories(profile: Profile) async {
         guard !isLoadingCategories else { return }
         isLoadingCategories = true
@@ -137,14 +147,7 @@ final class LibraryViewModel: ObservableObject {
         do {
             let client = try makeClient(profile: profile)
             let resp = try await client.listCategories()
-            let cleaned = resp
-                .map { LanraragiKit.Category(id: $0.id.trimmingCharacters(in: .whitespacesAndNewlines), name: $0.name.trimmingCharacters(in: .whitespacesAndNewlines), pinned: $0.pinned) }
-                .filter { !$0.id.isEmpty && !$0.name.isEmpty }
-
-            let sorted = cleaned.sorted { a, b in
-                if a.pinned != b.pinned { return a.pinned && !b.pinned }
-                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-            }
+            let sorted = Self.cleanAndSortCategories(resp)
 
             categories = sorted
             categoriesStatusText = nil

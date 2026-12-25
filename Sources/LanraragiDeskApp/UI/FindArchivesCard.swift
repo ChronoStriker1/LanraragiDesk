@@ -323,15 +323,7 @@ struct FindArchivesCard: View {
             let client = try makeClient()
             let resp = try await client.listCategories()
             if Task.isCancelled { return }
-            let cleaned = resp
-                .map { LanraragiKit.Category(id: $0.id.trimmingCharacters(in: .whitespacesAndNewlines),
-                                              name: $0.name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                              pinned: $0.pinned) }
-                .filter { !$0.id.isEmpty && !$0.name.isEmpty }
-            categories = cleaned.sorted { a, b in
-                if a.pinned != b.pinned { return a.pinned && !b.pinned }
-                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-            }
+            categories = LibraryViewModel.cleanAndSortCategories(resp)
         } catch {
             if Task.isCancelled { return }
             categories = []
