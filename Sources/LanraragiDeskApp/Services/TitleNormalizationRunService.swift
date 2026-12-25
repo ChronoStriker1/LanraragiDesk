@@ -620,7 +620,7 @@ actor TitleNormalizationRunService {
         }
     }
 
-    private static func adjustTags(tags: String, originalTitle: String, detectedLanguage: String) -> String {
+    static func adjustTags(tags: String, originalTitle: String, detectedLanguage: String) -> String {
         var tokens = splitTags(tags)
         let lower = Set(tokens.map { $0.lowercased() })
 
@@ -638,7 +638,14 @@ actor TitleNormalizationRunService {
                 token.lowercased().hasPrefix("\(namespace.lowercased()):")
             }
             if !exists {
-                tokens = addUnique(tag: "\(namespace):\(originalTitle)", to: tokens)
+                let sanitizedTitle = originalTitle
+                    .replacingOccurrences(of: ",", with: "，")
+                    .replacingOccurrences(of: "\r", with: " ")
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !sanitizedTitle.isEmpty {
+                    tokens = addUnique(tag: "\(namespace):\(sanitizedTitle)", to: tokens)
+                }
             }
         }
 
