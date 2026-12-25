@@ -24,10 +24,8 @@ final class ProfileStore: ObservableObject {
     private let credentialStore: any ProfileCredentialStoring
 
     init() {
-        let fm = FileManager.default
-        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("LanraragiDesk", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.appSupportDirectory()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.fileURL = dir.appendingPathComponent("profiles.json")
         self.credentialStore = KeychainProfileCredentialStore()
         load()
