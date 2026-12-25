@@ -135,11 +135,7 @@ struct ProfileEditorView: View {
         }
 
         do {
-            if case .rejectedMismatchedID = try appModel.profileStore.upsert(profile) {
-                restoreAPIKey(previousAPIKey, account: keychainAccount, ifChanged: shouldChangeAPIKey)
-                saveError = "Another profile already exists. Profile not saved."
-                return false
-            }
+            try appModel.profileStore.upsert(profile)
         } catch {
             restoreAPIKey(previousAPIKey, account: keychainAccount, ifChanged: shouldChangeAPIKey)
             saveError = "Could not save the profile (\(error))."
