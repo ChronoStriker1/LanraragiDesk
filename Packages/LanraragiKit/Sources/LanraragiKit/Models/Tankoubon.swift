@@ -60,50 +60,8 @@ public struct Tankoubon: Decodable, Sendable, Equatable, Identifiable {
 
 public struct TankoubonList: Decodable, Sendable, Equatable {
     public var result: [Tankoubon]
-    public var total: Int
-    public var filtered: Int
-
-    public init(result: [Tankoubon], total: Int, filtered: Int) {
-        self.result = result
-        self.total = total
-        self.filtered = filtered
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case result
-        case total
-        case filtered
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        result = try c.decode([Tankoubon].self, forKey: .result)
-        total = (try? c.decode(Int.self, forKey: .total)) ?? result.count
-        filtered = (try? c.decode(Int.self, forKey: .filtered)) ?? result.count
-    }
 }
 
 public struct TankoubonFullResponse: Decodable, Sendable, Equatable {
     public var result: Tankoubon
-    public var total: Int
-    public var filtered: Int
-
-    public init(result: Tankoubon, total: Int, filtered: Int) {
-        self.result = result
-        self.total = total
-        self.filtered = filtered
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case result
-        case total
-        case filtered
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        result = try c.decode(Tankoubon.self, forKey: .result)
-        total = (try? c.decode(Int.self, forKey: .total)) ?? result.archives.count
-        filtered = (try? c.decode(Int.self, forKey: .filtered)) ?? result.archives.count
-    }
 }
