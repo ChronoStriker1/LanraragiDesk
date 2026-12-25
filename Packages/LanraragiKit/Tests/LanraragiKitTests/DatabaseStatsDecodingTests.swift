@@ -30,5 +30,14 @@ final class DatabaseStatsDecodingTests: XCTestCase {
         let stats = try JSONDecoder().decode(DatabaseStats.self, from: Data(json.utf8))
         XCTAssertEqual(stats.tags, [TagStat(namespace: "artist", text: "someone", count: 1, weight: 2)])
     }
+
+    func testRejectsMissingOrInvalidTagsArray() {
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(DatabaseStats.self, from: Data(#"{"error":"server error"}"#.utf8))
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(DatabaseStats.self, from: Data(#"{"tags":"bad"}"#.utf8))
+        )
+    }
 }
 

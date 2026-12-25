@@ -17,7 +17,7 @@ public struct DatabaseStats: Decodable, Sendable, Equatable {
         }
 
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        tags = (try? c.decode([TagStat].self, forKey: .tags)) ?? []
+        tags = try c.decode([TagStat].self, forKey: .tags)
     }
 }
 
