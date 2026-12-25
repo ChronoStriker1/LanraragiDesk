@@ -121,6 +121,31 @@ final class PairPagesStateTests: XCTestCase {
             ac
         )
     }
+
+    func testPairMetadataLoaderLoadsSidesIndependentlyAndReportsNonCancellationFailures() async {
+        let partial = await PairMetadataLoader.load(
+            arcidA: "left",
+            arcidB: "right",
+            fetch: { arcid in
+                if arcid == "left" {
+                    throw LANraragiError.httpStatus(500, body: nil)
+                }
+                return ArchiveMetadata(arcid: arcid, title: "Right Title")
+            }
+        )
+        XCTAssertNil(partial.metaA)
+        XCTAssertEqual(partial.metaB?.title, "Right Title")
+        XCTAssertEqual(partial.errorMessage, "Metadata failed to load: left (HTTP 500)")
+
+        let cancelled = await PairMetadataLoader.load(
+            arcidA: "left",
+            arcidB: "right",
+            fetch: { _ in throw CancellationError() }
+        )
+        XCTAssertNil(cancelled.metaA)
+        XCTAssertNil(cancelled.metaB)
+        XCTAssertNil(cancelled.errorMessage)
+    }
 }
 
 private actor GatedPagesProbe {

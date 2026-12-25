@@ -2,6 +2,42 @@ import AppKit
 import SwiftUI
 import LanraragiKit
 
+enum PairMetadataLoader {
+    struct Outcome: Equatable, Sendable {
+        let metaA: ArchiveMetadata?
+        let metaB: ArchiveMetadata?
+        let errorMessage: String?
+    }
+
+    static func load(
+        arcidA: String,
+        arcidB: String,
+        fetch: @escaping @Sendable (String) async throws -> ArchiveMetadata
+    ) async -> Outcome {
+        async let left = loadSide(arcid: arcidA, fetch: fetch)
+        async let right = loadSide(arcid: arcidB, fetch: fetch)
+        let (a, b) = await (left, right)
+
+        let errors = [a.error, b.error].compactMap { $0 }
+        let message = errors.isEmpty ? nil : "Metadata failed to load: \(errors.joined(separator: " • "))"
+        return Outcome(metaA: a.metadata, metaB: b.metadata, errorMessage: message)
+    }
+
+    private static func loadSide(
+        arcid: String,
+        fetch: @escaping @Sendable (String) async throws -> ArchiveMetadata
+    ) async -> (metadata: ArchiveMetadata?, error: String?) {
+        do {
+            return (try await fetch(arcid), nil)
+        } catch {
+            if Task.isCancelled || ErrorPresenter.isCancellationLike(error) {
+                return (nil, nil)
+            }
+            return (nil, "\(arcid) (\(ErrorPresenter.short(error)))")
+        }
+    }
+}
+
 enum PairReviewNavigation {
     static func nextPair(
         after pair: DuplicateScanResult.Pair,
@@ -495,12 +531,19 @@ private struct PairCompareView: View {
             activeInlineEditorSide = nil
             metaA = nil
             metaB = nil
-            async let a = try? archives.metadata(profile: profile, arcid: pair.arcidA)
-            async let b = try? archives.metadata(profile: profile, arcid: pair.arcidB)
-            let (loadedA, loadedB) = await (a, b)
+            let outcome = await PairMetadataLoader.load(
+                arcidA: pair.arcidA,
+                arcidB: pair.arcidB,
+                fetch: { arcid in
+                    try await archives.metadata(profile: profile, arcid: arcid)
+                }
+            )
             guard !Task.isCancelled else { return }
-            metaA = loadedA
-            metaB = loadedB
+            metaA = outcome.metaA
+            metaB = outcome.metaB
+            if let errorMessage = outcome.errorMessage {
+                reportError(errorMessage)
+            }
         }
         .onChange(of: pagesScrollMinY) { _, v in
             if activeInlineEditorSide != nil {
