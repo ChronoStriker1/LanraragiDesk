@@ -22,7 +22,6 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 if let profile = appModel.selectedProfile {
                     ConnectionHeaderCard(profile: profile)
-                        .environmentObject(appModel)
                 }
 
                 settingsCard
@@ -44,14 +43,10 @@ struct SettingsView: View {
         }
         .onChange(of: maxConnectionsPerHost) { _, v in
             UserDefaults.standard.set(max(1, min(32, v)), forKey: AppSettings.maxConnectionsKey)
-            let profileIDs = appModel.profileStore.profiles.map(\.id)
-            Task {
-                // URLSession reads this limit at client creation time. Drop cached
-                // clients so the next request observes the new setting.
-                for profileID in profileIDs {
-                    await appModel.archives.invalidateClient(profileID: profileID)
-                    await appModel.thumbnails.invalidateClient(profileID: profileID)
-                }
+            // URLSession reads this limit at client creation time. Drop cached
+            // clients so the next request observes the new setting.
+            for profile in appModel.profileStore.profiles {
+                appModel.invalidateClients(profileID: profile.id)
             }
         }
     }
@@ -209,7 +204,6 @@ struct SettingsView: View {
             DisclosureGroup(isExpanded: $secretSectionExpanded) {
                 GroupBox("English Titles Only") {
                     EnglishTitlesOnlySecretView()
-                        .environmentObject(appModel)
                         .padding(8)
                 }
                 .padding(.top, 6)
@@ -254,16 +248,7 @@ struct SettingsView: View {
 
         thumbsJobStatus = "Starting thumbnail regeneration…"
         do {
-            let account = "apiKey.\(profile.id.uuidString)"
-            let apiKeyString = try KeychainService.getString(account: account)
-            let apiKey = apiKeyString.map { LANraragiAPIKey($0) }
-
-            let client = LANraragiClient(configuration: .init(
-                baseURL: profile.baseURL,
-                apiKey: apiKey,
-                acceptLanguage: profile.language,
-                maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-            ))
+            let client = try await appModel.clients.client(for: profile)
 
             let job = try await client.regenerateThumbnails(force: forceThumbs)
             thumbsJobStatus = "Minion job started: \(job.job)"

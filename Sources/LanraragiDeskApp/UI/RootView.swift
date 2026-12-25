@@ -176,14 +176,12 @@ struct RootView: View {
     private func detail(profile: Profile) -> some View {
         ZStack {
             LibraryView(profile: profile)
-                .environmentObject(appModel)
                 .opacity(section == .library ? 1 : 0)
                 .allowsHitTesting(section == .library)
                 .accessibilityHidden(section != .library)
 
             if showStatisticsPage, shouldMount(.statistics) {
                 StatisticsView(profile: profile)
-                    .environmentObject(appModel)
                     .opacity(section == .statistics ? 1 : 0)
                     .allowsHitTesting(section == .statistics)
                     .accessibilityHidden(section != .statistics)
@@ -195,21 +193,18 @@ struct RootView: View {
                 .accessibilityHidden(section != .duplicates)
 
             ActivityView()
-                .environmentObject(appModel)
                 .opacity(section == .activity ? 1 : 0)
                 .allowsHitTesting(section == .activity)
                 .accessibilityHidden(section != .activity)
 
             if shouldMount(.batch) {
                 BatchView()
-                    .environmentObject(appModel)
                     .opacity(section == .batch ? 1 : 0)
                     .allowsHitTesting(section == .batch)
                     .accessibilityHidden(section != .batch)
             }
 
             SettingsView()
-                .environmentObject(appModel)
                 .opacity(section == .settings ? 1 : 0)
                 .allowsHitTesting(section == .settings)
                 .accessibilityHidden(section != .settings)
@@ -330,7 +325,6 @@ struct RootView: View {
         .debugFrameNumber(1)
         .sheet(isPresented: $showNotMatchesPanel) {
             NotMatchesView(profile: profile)
-                .environmentObject(appModel)
                 .frame(minWidth: 760, minHeight: 520)
                 .padding(18)
         }
@@ -466,8 +460,6 @@ struct RootView: View {
             Text("This removes all saved exclusions. Those pairs can appear in future duplicate scans again.")
         }
     }
-
-    // Connection UI lives in Settings.
 }
 
 private struct SidebarVibrancy: NSViewRepresentable {

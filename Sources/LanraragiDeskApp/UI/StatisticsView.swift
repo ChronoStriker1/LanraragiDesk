@@ -28,7 +28,6 @@ struct StatisticsView: View {
     struct Word: Identifiable, Hashable {
         let id: String
         let namespace: String
-        let text: String
         let tag: String
         let weight: Int
     }
@@ -192,7 +191,7 @@ struct StatisticsView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 8) {
                                 ForEach(detailedVisibleWords) { word in
                                     Button {
-                                        openTagSearch(word)
+                                        openTagSearchToken(word.tag)
                                     } label: {
                                         HStack(spacing: 8) {
                                             Text(word.tag)
@@ -252,16 +251,7 @@ struct StatisticsView: View {
         defer { isLoading = false }
 
         do {
-            let account = "apiKey.\(profile.id.uuidString)"
-            let apiKeyString = try KeychainService.getString(account: account)
-            let apiKey = apiKeyString.map { LANraragiAPIKey($0) }
-
-            let client = LANraragiClient(configuration: .init(
-                baseURL: profile.baseURL,
-                apiKey: apiKey,
-                acceptLanguage: profile.language,
-                maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-            ))
+            let client = try await appModel.clients.client(for: profile)
 
             async let statsReq = client.getDatabaseStats(minWeight: minWeight)
             async let infoReq = client.getServerInfo()
@@ -332,7 +322,7 @@ struct StatisticsView: View {
             if !seen.insert(tag).inserted { continue }
 
             let weight = max(0, t.weight ?? t.count ?? 0)
-            out.append(Word(id: tag, namespace: ns, text: tx, tag: tag, weight: weight))
+            out.append(Word(id: tag, namespace: ns, tag: tag, weight: weight))
         }
 
         out.sort { a, b in
@@ -341,11 +331,6 @@ struct StatisticsView: View {
         }
 
         return out
-    }
-
-    private func openTagSearch(_ word: Word) {
-        let token = word.namespace.isEmpty ? word.text : "\(word.namespace):\(word.text)"
-        openTagSearchToken(token)
     }
 
     private func openTagSearchToken(_ token: String) {
@@ -538,16 +523,10 @@ enum StatisticsCloudHTML {
       <script src="js/vendor/jquery.min.js"></script>
       <script src="js/vendor/jqcloud.min.js"></script>
       <script>
-        window.__cloudReady = false;
-
         function decodeWords(base64Payload) {
-          try {
-            const binary = atob(base64Payload);
-            const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-            return JSON.parse(new TextDecoder("utf-8").decode(bytes));
-          } catch (_) {
-            return [];
-          }
+          const binary = atob(base64Payload);
+          const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+          return JSON.parse(new TextDecoder("utf-8").decode(bytes));
         }
 
         function namespaceClass(namespaceValue) {
@@ -610,13 +589,7 @@ enum StatisticsCloudHTML {
           if (!target) return;
           event.preventDefault();
           const token = target.getAttribute("data-token") || target.textContent || "";
-          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tagTap) {
-            window.webkit.messageHandlers.tagTap.postMessage(token);
-          }
-        });
-
-        window.addEventListener("load", function() {
-          window.__cloudReady = true;
+          window.webkit.messageHandlers.tagTap.postMessage(token);
         });
       </script>
     </head>
