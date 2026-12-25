@@ -32,10 +32,7 @@ extension BatchView {
         )
 
         if previewBeforeQueue {
-            let startResult = generatePreview(
-                executePlugin: true,
-                pendingBatch: launch
-            )
+            let startResult = generatePreview(pendingBatch: launch)
             runState.pluginRunStatus = startResult.pluginBatchStatus(archiveCount: arcids.count)
             if startResult == .started {
                 appendPluginLiveEvent("Preview started for \(pluginID) on \(arcids.count) archives")

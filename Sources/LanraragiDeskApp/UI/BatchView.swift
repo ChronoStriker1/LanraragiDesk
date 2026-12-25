@@ -492,15 +492,10 @@ struct BatchView: View {
         previewStatus = nil
     }
 
-    @discardableResult
-    func generatePreview(
-        sampleSize: Int = 10,
-        executePlugin: Bool = false,
-        pendingBatch: PluginBatchLaunch
-    ) -> BatchPreviewStartResult {
+    func generatePreview(pendingBatch: PluginBatchLaunch) -> BatchPreviewStartResult {
         guard let profile = appModel.selectedProfile else { return .unavailable }
         let selectedArcids = selectedArcidsSorted
-        let actualSampleSize = min(max(0, sampleSize), selectedArcids.count)
+        let actualSampleSize = min(10, selectedArcids.count)
         let arcids = Array(selectedArcids.prefix(actualSampleSize))
         guard !arcids.isEmpty else { return .unavailable }
         let previewRun: BatchPreviewWorkflow.Run
@@ -511,11 +506,10 @@ struct BatchView: View {
             return .alreadyRunning
         }
 
-        let pluginID = selectedPluginID
-        let pluginArgument = pluginArgText
-        let applyMode = pluginApplyMode
-        let delaySeconds = PluginBatchDelayPresentation.seconds(from: pluginDelayText)
-        let hasPluginOp = pluginID != nil
+        let pluginID = pendingBatch.pluginID
+        let pluginArgument = pendingBatch.pluginArgText
+        let applyMode = pendingBatch.pluginApplyMode
+        let delaySeconds = PluginBatchDelayPresentation.seconds(from: pendingBatch.pluginDelayText)
 
         previewRunning = true
         previewRows = []
@@ -532,9 +526,7 @@ struct BatchView: View {
                     await MainActor.run {
                         guard previewWorkflow.acceptsUpdates(from: previewRun) else { return }
                         selectedArchiveNames[arcid] = filename
-                        if executePlugin {
-                            appendPluginLiveEvent("Previewing \(filename)")
-                        }
+                        appendPluginLiveEvent("Previewing \(filename)")
                     }
 
                     let originalTitle = (meta.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -543,33 +535,27 @@ struct BatchView: View {
 
                     var details: [String] = []
                     var resolvedPluginPatch: PluginMetadataPatch?
-                    if let pluginID {
-                        let pluginArg = pluginArgument.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if pluginArg.isEmpty {
-                            details.append("Plugin \(pluginID) selected.")
-                        } else {
-                            details.append("Plugin \(pluginID) arg: \(pluginArg)")
-                        }
+                    let pluginArg = pluginArgument.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if pluginArg.isEmpty {
+                        details.append("Plugin \(pluginID) selected.")
+                    } else {
+                        details.append("Plugin \(pluginID) arg: \(pluginArg)")
+                    }
 
-                        if executePlugin {
-                            let raw = try await pluginsVM.run(
-                                profile: profile,
-                                pluginID: pluginID,
-                                arcid: arcid,
-                                arg: pluginArgument
-                            )
-                            switch PluginMetadataSupport.directResult(from: raw) {
-                            case .patch(let patch):
-                                resolvedPluginPatch = patch
-                                details.append("Plugin preview executed without saving.")
-                            case .noChanges:
-                                details.append("Plugin preview executed without saving.")
-                            case .failed(let message):
-                                throw PluginPreviewFailure(message: message ?? "Plugin failed.")
-                            }
-                        } else {
-                            details.append("Plugin output not fetched in this preview.")
-                        }
+                    let raw = try await pluginsVM.run(
+                        profile: profile,
+                        pluginID: pluginID,
+                        arcid: arcid,
+                        arg: pluginArgument
+                    )
+                    switch PluginMetadataSupport.directResult(from: raw) {
+                    case .patch(let patch):
+                        resolvedPluginPatch = patch
+                        details.append("Plugin preview executed without saving.")
+                    case .noChanges:
+                        details.append("Plugin preview executed without saving.")
+                    case .failed(let message):
+                        throw PluginPreviewFailure(message: message ?? "Plugin failed.")
                     }
 
                     let previewed = previewMetadata(
@@ -598,20 +584,18 @@ struct BatchView: View {
                         detail: details.joined(separator: "\n"),
                         kind: .normal
                     ))
-                    if executePlugin {
-                        await MainActor.run {
-                            guard previewWorkflow.acceptsUpdates(from: previewRun) else { return }
-                            appendPluginLiveEvent(metadataChangeLiveMessage(
-                                prefix: "Preview",
-                                arcid: arcid,
-                                beforeTitle: originalTitle,
-                                beforeTags: originalTags,
-                                beforeSummary: originalSummary,
-                                afterTitle: previewTitle,
-                                afterTags: previewTags,
-                                afterSummary: previewSummary
-                            ))
-                        }
+                    await MainActor.run {
+                        guard previewWorkflow.acceptsUpdates(from: previewRun) else { return }
+                        appendPluginLiveEvent(metadataChangeLiveMessage(
+                            prefix: "Preview",
+                            arcid: arcid,
+                            beforeTitle: originalTitle,
+                            beforeTags: originalTags,
+                            beforeSummary: originalSummary,
+                            afterTitle: previewTitle,
+                            afterTags: previewTags,
+                            afterSummary: previewSummary
+                        ))
                     }
                 } catch {
                     previewFailed = true
@@ -621,11 +605,9 @@ struct BatchView: View {
                         detail: "Preview failed: \(ErrorPresenter.short(error))",
                         kind: .error
                     ))
-                    if executePlugin {
-                        await MainActor.run {
-                            guard previewWorkflow.acceptsUpdates(from: previewRun) else { return }
-                            appendPluginLiveEvent("Preview failed for \(displayName(for: arcid)): \(ErrorPresenter.short(error))")
-                        }
+                    await MainActor.run {
+                        guard previewWorkflow.acceptsUpdates(from: previewRun) else { return }
+                        appendPluginLiveEvent("Preview failed for \(displayName(for: arcid)): \(ErrorPresenter.short(error))")
                     }
                 }
             }
@@ -647,40 +629,30 @@ struct BatchView: View {
                 let suffix = selectedArcids.count > actualSampleSize ? " (sample of \(actualSampleSize))" : ""
 
                 if completion == .cancelled {
-                    if executePlugin {
-                        runState.pluginRunStatus = "Preview cancelled. Batch was not queued."
-                    }
+                    runState.pluginRunStatus = "Preview cancelled. Batch was not queued."
                     return
                 }
                 previewRows = rows
                 if completion == .failed {
                     previewStatus = "Preview failed for one or more archives. Batch was not queued."
-                    if executePlugin {
-                        appendPluginLiveEvent("Preview failed; batch was not queued")
-                        runState.pluginRunStatus = "Preview failed. Batch was not queued."
-                        appModel.activity.add(.init(
-                            kind: .warning,
-                            title: "Plugin batch preview failed",
-                            detail: "\(pluginID ?? "Unknown plugin") on sample of \(actualSampleSize) selected"
-                        ))
-                    }
+                    appendPluginLiveEvent("Preview failed; batch was not queued")
+                    runState.pluginRunStatus = "Preview failed. Batch was not queued."
+                    appModel.activity.add(.init(
+                        kind: .warning,
+                        title: "Plugin batch preview failed",
+                        detail: "\(pluginID) on sample of \(actualSampleSize) selected"
+                    ))
                     return
                 }
 
-                if hasPluginOp {
-                    previewStatus = "Preview generated for \(rows.count) archives\(suffix). Plugin delay between runs: \(PluginBatchDelayPresentation.display(delaySeconds))s."
-                } else {
-                    previewStatus = "Preview generated\(suffix), but no operations are currently configured."
-                }
-                if executePlugin {
-                    appendPluginLiveEvent("Preview completed for \(rows.count) archives\(suffix)")
-                    runState.pluginRunStatus = "Preview complete for \(rows.count) archives\(suffix)."
-                    appModel.activity.add(.init(
-                        kind: .action,
-                        title: "Plugin batch preview generated",
-                        detail: "\(pluginID ?? "Unknown plugin") on sample of \(actualSampleSize) selected"
-                    ))
-                }
+                previewStatus = "Preview generated for \(rows.count) archives\(suffix). Plugin delay between runs: \(PluginBatchDelayPresentation.display(delaySeconds))s."
+                appendPluginLiveEvent("Preview completed for \(rows.count) archives\(suffix)")
+                runState.pluginRunStatus = "Preview complete for \(rows.count) archives\(suffix)."
+                appModel.activity.add(.init(
+                    kind: .action,
+                    title: "Plugin batch preview generated",
+                    detail: "\(pluginID) on sample of \(actualSampleSize) selected"
+                ))
 
                 if completion == .queueBatch {
                     queuePluginBatch(pendingBatch)
