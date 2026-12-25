@@ -21,6 +21,10 @@ enum ErrorPresenter {
             return "API key missing"
         }
 
+        if let e = error as? ArchiveLoader.ArchiveLoaderError, e == .missingAPIKey {
+            return "API key missing"
+        }
+
         if let e = error as? KeychainService.KeychainError {
             return "Keychain unavailable (\(e.status))"
         }
@@ -65,7 +69,39 @@ enum ErrorPresenter {
         }
 
         if error is CancellationError { return "Cancelled" }
+
+        if let localized = error as? LocalizedError, let description = localized.errorDescription {
+            let cleaned = singleLine(description)
+            if !cleaned.isEmpty {
+                return truncate(cleaned)
+            }
+        }
+
+        let ns = error as NSError
+        if let description = ns.userInfo[NSLocalizedDescriptionKey] as? String {
+            let cleaned = singleLine(description)
+            if !cleaned.isEmpty {
+                return truncate(cleaned)
+            }
+        }
+        if ns.domain == "OpenAITranslationService" {
+            return "HTTP \(ns.code)"
+        }
+        if type(of: error) is NSError.Type {
+            let cleaned = singleLine(ns.localizedDescription)
+            if !cleaned.isEmpty {
+                return truncate(cleaned)
+            }
+        }
+
         return "Error"
+    }
+
+    private static func singleLine(_ input: String) -> String {
+        input
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func extractMessage(fromHTTPBody body: Data) -> String? {
