@@ -450,6 +450,7 @@ struct TankoubonPickerView: View {
     let arcids: [String]
     /// Called after archives were successfully added, with the target tank ID.
     var onAdded: ((String) -> Void)? = nil
+    var onChanged: (() -> Void)? = nil
 
     @State private var tanks: [Tankoubon] = []
     @State private var isLoading: Bool = true
@@ -550,8 +551,9 @@ struct TankoubonPickerView: View {
         Task {
             do {
                 let id = try await appModel.archives.createTankoubon(profile: profile, name: name)
+                newTankName = ""
                 appModel.activity.add(.init(kind: .action, title: "Created Tankoubon", detail: "\(name) (\(id))", component: "Tankoubons"))
-                await addArchives(tankID: id)
+                await addArchives(tankID: id, createdTank: Tankoubon(id: id, name: name))
             } catch {
                 errorText = ErrorPresenter.short(error)
                 isWorking = false
@@ -565,7 +567,7 @@ struct TankoubonPickerView: View {
         Task { await addArchives(tankID: tankID) }
     }
 
-    private func addArchives(tankID: String) async {
+    private func addArchives(tankID: String, createdTank: Tankoubon? = nil) async {
         var added = 0
         var lastError: Error?
         for arcid in arcids {
@@ -578,6 +580,14 @@ struct TankoubonPickerView: View {
         }
 
         if let lastError {
+            if createdTank != nil || added > 0 {
+                if let refreshed = try? await appModel.archives.listTankoubons(profile: profile) {
+                    tanks = refreshed
+                } else if let createdTank, !tanks.contains(where: { $0.id == createdTank.id }) {
+                    tanks.append(createdTank)
+                }
+                onChanged?()
+            }
             errorText = "Added \(added) of \(arcids.count): \(ErrorPresenter.short(lastError))"
             isWorking = false
             appModel.activity.add(.init(kind: .error, title: "Add to Tankoubon partially failed", detail: "\(added)/\(arcids.count) → \(tankID)", component: "Tankoubons"))

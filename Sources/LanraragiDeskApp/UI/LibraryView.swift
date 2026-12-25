@@ -278,6 +278,9 @@ struct LibraryView: View {
                     // Open the editor right away so the new/updated tank can be reviewed.
                     tankEditor = TankEditorRoute(tankID: tankID)
                     refreshLibrary()
+                },
+                onChanged: {
+                    refreshLibrary()
                 }
             )
             .environmentObject(appModel)
