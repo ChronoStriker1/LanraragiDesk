@@ -201,6 +201,73 @@ final class MetadataWriteFreshnessTests: XCTestCase {
         let writes = await server.writes
         XCTAssertTrue(writes.isEmpty)
     }
+
+    func testTitleNormalizationApplyPlanUsesFreshServerSummaryAndTags() async throws {
+        let server = StubMetadataServer(initial: [
+            "arc-5": ArchiveMetadata(
+                arcid: "arc-5",
+                title: "日本語タイトル",
+                tags: "tag:old",
+                summary: ""
+            )
+        ])
+        let loader = server.makeLoader()
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+
+        _ = try await loader.metadata(profile: profile, arcid: "arc-5")
+
+        await server.setMetadata(
+            ArchiveMetadata(
+                arcid: "arc-5",
+                title: "日本語タイトル",
+                tags: "tag:old, artist:added-on-server",
+                summary: "Server Summary"
+            )
+        )
+
+        let item = TitleNormalizationPlan.Item(
+            arcid: "arc-5",
+            originalTitle: "日本語タイトル",
+            englishTitle: "Japanese Title",
+            detectedLanguage: "japanese",
+            beforeTags: "tag:old",
+            afterTags: "tag:old, language:japanese, japanese_title:日本語タイトル",
+            shouldUpdate: true
+        )
+        let planURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("title-norm-test-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: planURL) }
+        let encoded = try JSONEncoder().encode(item) + Data([0x0A])
+        try encoded.write(to: planURL)
+
+        let plan = TitleNormalizationPlan(
+            snapshotCount: 1,
+            candidateCount: 1,
+            itemCount: 1,
+            planFilePath: planURL.path,
+            previewItems: [item]
+        )
+
+        let service = TitleNormalizationRunService()
+        let result = await service.applyPlan(
+            profile: profile,
+            archives: loader,
+            plan: plan,
+            report: { _ in }
+        )
+
+        XCTAssertEqual(result.successCount, 1)
+        XCTAssertTrue(result.failures.isEmpty)
+
+        let writes = await server.writes
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes[0].title, "Japanese Title")
+        XCTAssertEqual(writes[0].summary, "Server Summary")
+        XCTAssertEqual(
+            writes[0].tags,
+            "tag:old, artist:added-on-server, language:japanese, japanese_title:日本語タイトル"
+        )
+    }
 }
 
 private enum StubServerError: Error {

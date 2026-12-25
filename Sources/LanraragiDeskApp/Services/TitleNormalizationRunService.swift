@@ -295,16 +295,21 @@ actor TitleNormalizationRunService {
                             return
                         }
                         do {
-                            // Cached summary is fine here: `updateMetadata` re-fetches fresh
-                            // data from the server after the PUT, so a stale summary only
-                            // risks being overwritten with itself, not corrupting anything.
-                            let latest = try await archives.metadata(profile: profile, arcid: item.arcid)
+                            let latest = try await archives.metadata(profile: profile, arcid: item.arcid, forceRefresh: true)
                             let summary = latest.summary ?? ""
+                            let title = item.englishTitle != item.originalTitle
+                                ? item.englishTitle
+                                : (latest.title ?? item.englishTitle)
+                            let tags = Self.adjustTags(
+                                tags: latest.tags ?? "",
+                                originalTitle: item.originalTitle,
+                                detectedLanguage: item.detectedLanguage
+                            )
                             _ = try await archives.updateMetadata(
                                 profile: profile,
                                 arcid: item.arcid,
-                                title: item.englishTitle,
-                                tags: item.afterTags,
+                                title: title,
+                                tags: tags,
                                 summary: summary
                             )
                             let progress = await counter.markApplied()
