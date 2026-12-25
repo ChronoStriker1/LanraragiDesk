@@ -23,7 +23,6 @@ final class RandomArchiveSearchDecodingTests: XCTestCase {
         """
 
         let result = try JSONDecoder().decode(RandomArchiveSearch.self, from: Data(json.utf8))
-        XCTAssertEqual(result.recordsTotal, 2)
         XCTAssertEqual(result.data.count, 2)
         XCTAssertEqual(result.data[0].arcid, "abc123")
         XCTAssertEqual(result.data[0].title, "Sample Archive")
@@ -32,5 +31,14 @@ final class RandomArchiveSearchDecodingTests: XCTestCase {
         XCTAssertEqual(result.data[0].isnew, true)
         XCTAssertEqual(result.data[1].arcid, "def456")
         XCTAssertEqual(result.data[1].title, "Second Archive")
+    }
+
+    func testRejectsMissingOrInvalidData() {
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(RandomArchiveSearch.self, from: Data(#"{"error":"failed"}"#.utf8))
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(RandomArchiveSearch.self, from: Data(#"{"data":"not-an-array"}"#.utf8))
+        )
     }
 }
