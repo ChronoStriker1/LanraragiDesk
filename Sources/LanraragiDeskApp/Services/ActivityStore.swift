@@ -51,14 +51,58 @@ final class ActivityStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             events = []
             return
+        } catch {
+            NSLog(
+                "ActivityStore: failed to read activity log at %@: %@",
+                fileURL.path,
+                String(describing: error)
+            )
+            events = [enriched(ActivityEvent(
+                kind: .warning,
+                title: "Activity log could not be read",
+                detail: "\(fileURL.lastPathComponent): \(error.localizedDescription)"
+            ))]
+            return
         }
-        if let decoded = try? JSONDecoder().decode([ActivityEvent].self, from: data) {
+
+        do {
+            let decoded = try JSONDecoder().decode([ActivityEvent].self, from: data)
             events = decoded.sorted { $0.date > $1.date }
-        } else {
-            events = []
+        } catch {
+            let backupURL = fileURL.deletingPathExtension().appendingPathExtension("corrupt.json")
+            do {
+                try data.write(to: backupURL, options: [.atomic])
+                NSLog(
+                    "ActivityStore: failed to decode %@ (%@); backed up to %@",
+                    fileURL.path,
+                    String(describing: error),
+                    backupURL.path
+                )
+                events = [enriched(ActivityEvent(
+                    kind: .warning,
+                    title: "Activity log was corrupt and backed up",
+                    detail: "Saved original file to \(backupURL.lastPathComponent)."
+                ))]
+            } catch let backupError {
+                NSLog(
+                    "ActivityStore: failed to decode %@ (%@) and failed to back up to %@: %@",
+                    fileURL.path,
+                    String(describing: error),
+                    backupURL.path,
+                    String(describing: backupError)
+                )
+                events = [enriched(ActivityEvent(
+                    kind: .warning,
+                    title: "Activity log was corrupt and could not be backed up",
+                    detail: backupError.localizedDescription
+                ))]
+            }
         }
     }
 

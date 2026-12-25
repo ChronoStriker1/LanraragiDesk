@@ -91,6 +91,30 @@ final class ActivityStoreTests: XCTestCase {
 
         XCTAssertTrue(json.contains(#""date" : "2026-01-01T00:00:00Z""#), json)
     }
+
+    func testCorruptActivityLogIsBackedUpAndSurfacedAsWarning() throws {
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
+        defer { fixture.remove() }
+        let corruptBytes = Data("{not valid json".utf8)
+        try corruptBytes.write(to: fixture.fileURL, options: [.atomic])
+
+        let store = ActivityStore(fileURL: fixture.fileURL, debounceDelay: .seconds(60))
+        let backupURL = fixture.fileURL.deletingPathExtension().appendingPathExtension("corrupt.json")
+
+        XCTAssertEqual(try Data(contentsOf: backupURL), corruptBytes)
+        XCTAssertEqual(store.events.count, 1)
+        XCTAssertEqual(store.events.first?.kind, .warning)
+        XCTAssertTrue(store.events.first?.detail?.contains("activity.corrupt.json") == true)
+    }
+
+    func testMissingActivityLogStartsEmptyWithoutWarning() throws {
+        let fixture = try JSONStoreFixture<ActivityEvent>(fileName: "activity.json")
+        defer { fixture.remove() }
+
+        let store = ActivityStore(fileURL: fixture.fileURL, debounceDelay: .seconds(60))
+
+        XCTAssertTrue(store.events.isEmpty)
+    }
 }
 
 private final class WriteRecorder: @unchecked Sendable {
