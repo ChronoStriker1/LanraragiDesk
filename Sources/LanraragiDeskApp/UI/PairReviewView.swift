@@ -1290,28 +1290,28 @@ private struct SyncedPagesGridView: View {
                             .allowsHitTesting(false)
                     }
                     .overlay(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let errorA = pagesState.errorA {
-                                Text("Left pages: \(errorA)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
-                            }
-                            if let errorB = pagesState.errorB {
-                                Text("Right pages: \(errorB)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
-                            }
-                            if pagesState.errorA != nil || pagesState.errorB != nil {
+                        if pagesState.errorA != nil || pagesState.errorB != nil {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let errorA = pagesState.errorA {
+                                    Text("Left pages: \(errorA)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.red)
+                                        .textSelection(.enabled)
+                                }
+                                if let errorB = pagesState.errorB {
+                                    Text("Right pages: \(errorB)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.red)
+                                        .textSelection(.enabled)
+                                }
                                 Button("Retry") { reloadToken &+= 1 }
                                     .controlSize(.mini)
                             }
+                            .padding(10)
+                            .background(.thinMaterial)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(8)
                         }
-                        .padding(10)
-                        .background(.thinMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .padding(8)
                     }
                 }
             }
