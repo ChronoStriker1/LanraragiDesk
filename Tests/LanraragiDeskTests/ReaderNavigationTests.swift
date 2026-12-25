@@ -428,6 +428,26 @@ final class ReaderNavigationTests: XCTestCase {
         ))
     }
 
+    func testTwoPageFitUsesActualSecondPageWidthAndHeight() {
+        let wideScale = ReaderCanvasLayout.scale(
+            container: CGSize(width: 1528, height: 2020),
+            pixelSize: CGSize(width: 1000, height: 1500),
+            pixelSizeB: CGSize(width: 2000, height: 1500),
+            hasSecondPage: true,
+            fitMode: .fitWidth
+        )
+        XCTAssertEqual(wideScale, 0.5, accuracy: 0.0001)
+
+        let tallFitScale = ReaderCanvasLayout.scale(
+            container: CGSize(width: 2036, height: 1020),
+            pixelSize: CGSize(width: 1000, height: 1000),
+            pixelSizeB: CGSize(width: 1000, height: 2000),
+            hasSecondPage: true,
+            fitMode: .fit
+        )
+        XCTAssertEqual(tallFitScale, 0.5, accuracy: 0.0001)
+    }
+
     private func destination(
         input: ReaderNavigationInput,
         index: Int,

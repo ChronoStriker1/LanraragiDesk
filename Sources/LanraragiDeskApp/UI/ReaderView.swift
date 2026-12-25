@@ -1086,22 +1086,52 @@ private struct ReaderCanvas: View {
     }
 
     private func scaleFor(container: CGSize) -> CGFloat {
+        ReaderCanvasLayout.scale(
+            container: container,
+            pixelSize: pixelSize,
+            pixelSizeB: imageB == nil ? nil : pixelSizeB,
+            hasSecondPage: imageB != nil,
+            fitMode: fitMode
+        )
+    }
+}
+
+enum ReaderCanvasLayout {
+    static let spreadSpacing: CGFloat = 16
+
+    static func scale(
+        container: CGSize,
+        pixelSize: CGSize?,
+        pixelSizeB: CGSize?,
+        hasSecondPage: Bool,
+        fitMode: ReaderFitMode
+    ) -> CGFloat {
         guard let px = pixelSize, px.width > 0, px.height > 0 else { return 1 }
         let availableW = max(1, container.width - 20)
         let availableH = max(1, container.height - 20)
+
+        let secondSize: CGSize?
+        if hasSecondPage {
+            if let pxB = pixelSizeB, pxB.width > 0, pxB.height > 0 {
+                secondSize = pxB
+            } else {
+                secondSize = px
+            }
+        } else {
+            secondSize = nil
+        }
+
+        let totalW = px.width + (secondSize.map { $0.width + spreadSpacing } ?? 0)
+        let totalH = max(px.height, secondSize?.height ?? 0)
 
         switch fitMode {
         case .actualSize:
             return 1
         case .fitWidth:
-            let spreadCount: CGFloat = imageB == nil ? 1 : 2
-            let totalW = px.width * spreadCount + (imageB == nil ? 0 : 16)
             return min(10, availableW / max(1, totalW))
         case .fit:
-            let spreadCount: CGFloat = imageB == nil ? 1 : 2
-            let totalW = px.width * spreadCount + (imageB == nil ? 0 : 16)
             let wScale = availableW / max(1, totalW)
-            let hScale = availableH / max(1, px.height)
+            let hScale = availableH / max(1, totalH)
             return min(10, min(wScale, hScale))
         }
     }
