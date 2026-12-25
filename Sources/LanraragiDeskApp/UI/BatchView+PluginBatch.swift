@@ -166,7 +166,6 @@ extension BatchView {
                     }
 
                     let job = try await pluginsVM.queue(profile: profile, pluginID: pluginID, arcid: arcid, arg: pluginArgument)
-                    pluginsVM.trackQueuedJob(profile: profile, pluginID: pluginID, arcid: arcid, jobID: job.job)
                     let detail = job.job > 0
                         ? "\(pluginID) • \(arcid) • job \(job.job)"
                         : "\(pluginID) • \(arcid) • executed (no job id returned)"

@@ -94,22 +94,16 @@ final class LibraryViewModel: ObservableObject {
 
     private var start: Int = 0
     private var totalFiltered: Int = 0
-    private let pageSize: Int = 100
     private var reachedEnd: Bool = false
     private var supportsDateAddedSort: Bool?
-    private let clientProvider: LANraragiClientProvider
+    private let clientProvider = LANraragiClientProvider.shared
     private let pageLoader: PageLoader?
     private var loadGeneration: LoadGeneration?
     private var activeLoadGenerationID: UUID?
 
-    init(
-        clientProvider: LANraragiClientProvider = .shared,
-        pageLoader: PageLoader? = nil,
-        requestTimingCapacity: Int = 12
-    ) {
-        self.clientProvider = clientProvider
+    init(pageLoader: PageLoader? = nil) {
         self.pageLoader = pageLoader
-        self.requestTimingHistory = LibraryRequestTimingHistory(capacity: requestTimingCapacity)
+        self.requestTimingHistory = LibraryRequestTimingHistory()
     }
 
     func shouldRefreshForSortChange(to newSort: Sort) -> Bool {
@@ -145,7 +139,7 @@ final class LibraryViewModel: ObservableObject {
         defer { isLoadingCategories = false }
 
         do {
-            let client = try makeClient(profile: profile)
+            let client = try await clientProvider.client(for: profile)
             let resp = try await client.listCategories()
             let sorted = Self.cleanAndSortCategories(resp)
 
@@ -369,14 +363,7 @@ final class LibraryViewModel: ObservableObject {
             return PageLoadResult(response: try await fetchSearch(client: client, request: request, sort: .title))
         }
 
-        let capability: Bool?
-        if let knownDateAddedSortSupport = request.knownDateAddedSortSupport {
-            capability = knownDateAddedSortSupport
-        } else {
-            capability = await detectDateAddedSortSupport(client: client)
-        }
-
-        if capability == false {
+        if request.knownDateAddedSortSupport == false {
             return PageLoadResult(
                 response: try await fetchSearch(client: client, request: request, sort: .title),
                 dateAddedSortSupport: false,
@@ -387,34 +374,14 @@ final class LibraryViewModel: ObservableObject {
         do {
             return PageLoadResult(
                 response: try await fetchSearch(client: client, request: request, sort: .newestAdded),
-                dateAddedSortSupport: capability
+                dateAddedSortSupport: true
             )
         } catch let LANraragiError.httpStatus(code, _) where code == 400 || code == 422 {
-            // Server reported no date_added support even after capability probing. Fall back safely.
             return PageLoadResult(
                 response: try await fetchSearch(client: client, request: request, sort: .title),
                 dateAddedSortSupport: false,
                 fellBackToTitle: true
             )
-        }
-    }
-
-    private func detectDateAddedSortSupport(client: LANraragiClient) async -> Bool? {
-        do {
-            _ = try await client.search(
-                start: 0,
-                filter: "",
-                category: "",
-                newOnly: false,
-                untaggedOnly: false,
-                sortBy: "date_added",
-                order: "desc"
-            )
-            return true
-        } catch let LANraragiError.httpStatus(code, _) where code == 400 || code == 422 {
-            return false
-        } catch {
-            return nil
         }
     }
 
@@ -473,18 +440,5 @@ final class LibraryViewModel: ObservableObject {
             supportsDateAddedSort = nil
         }
         return generation
-    }
-
-    private func makeClient(profile: Profile) throws -> LANraragiClient {
-        let account = "apiKey.\(profile.id.uuidString)"
-        let apiKeyString = try KeychainService.getString(account: account)
-        let apiKey = apiKeyString.map { LANraragiAPIKey($0) }
-
-        return LANraragiClient(configuration: .init(
-            baseURL: profile.baseURL,
-            apiKey: apiKey,
-            acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-        ))
     }
 }

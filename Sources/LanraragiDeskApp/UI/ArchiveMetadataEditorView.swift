@@ -622,7 +622,6 @@ struct ArchiveMetadataEditorView: View {
         Task {
             do {
                 let job = try await pluginsVM.queue(profile: profile, pluginID: pluginID, arcid: arcid, arg: pluginArgText)
-                pluginsVM.trackQueuedJob(profile: profile, pluginID: pluginID, arcid: arcid, jobID: job.job)
                 pluginRunning = false
                 pluginRunStatus = job.job > 0
                     ? "Queued job \(job.job)."

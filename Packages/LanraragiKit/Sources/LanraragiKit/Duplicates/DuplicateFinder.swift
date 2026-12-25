@@ -158,7 +158,6 @@ public enum DuplicateFinder {
             excludedNotDupKeys.insert(pairKey(a, b))
         }
 
-        var dsu = DSU(count: n)
         var pairs: [DuplicateScanResult.Pair] = []
         pairs.reserveCapacity(min(50_000, n))
 
@@ -166,6 +165,7 @@ public enum DuplicateFinder {
         var skippedExactGroups = 0
         var excludedSameTankoubonKeys = Set<UInt64>()
         if config.includeExactChecksum {
+            var dsu = DSU(count: n)
             // Union identical thumbnail checksums.
             var byChecksum: [Data: [Int]] = [:]
             byChecksum.reserveCapacity(n / 2)
@@ -294,7 +294,6 @@ public enum DuplicateFinder {
                         }
 
                         approximateEdges += 1
-                        dsu.union(ia, ib)
                         pairs.append(.init(
                             arcidA: a.arcid,
                             arcidB: fingerprints[ib].arcid,
@@ -307,29 +306,7 @@ public enum DuplicateFinder {
             }
         }
 
-        // Materialize groups (connected components).
-        var groupsByRoot: [Int: [String]] = [:]
-        groupsByRoot.reserveCapacity(n / 8)
-
-        for i in 0..<n {
-            if i.isMultiple(of: 1_024) {
-                try Task.checkCancellation()
-                await Task.yield()
-            }
-            let r = dsu.find(i)
-            groupsByRoot[r, default: []].append(fingerprints[i].arcid)
-        }
-
-        var groups: [[String]] = []
-        groups.reserveCapacity(groupsByRoot.count)
-        for (_, arcids) in groupsByRoot where arcids.count > 1 {
-            groups.append(arcids.sorted())
-        }
-
-        groups.sort { a, b in
-            if a.count != b.count { return a.count > b.count }
-            return a.first ?? "" < b.first ?? ""
-        }
+        let groups = makeGroups(from: pairs)
 
         let duration = Date().timeIntervalSince(started)
         let stats = DuplicateScanStats(
@@ -351,6 +328,52 @@ public enum DuplicateFinder {
         }
 
         return DuplicateScanResult(groups: groups, pairs: pairs, stats: stats)
+    }
+
+    public static func makeGroups(from pairs: [DuplicateScanResult.Pair]) -> [[String]] {
+        guard !pairs.isEmpty else { return [] }
+
+        var adjacency: [String: Set<String>] = [:]
+        adjacency.reserveCapacity(pairs.count * 2)
+
+        for pair in pairs {
+            adjacency[pair.arcidA, default: []].insert(pair.arcidB)
+            adjacency[pair.arcidB, default: []].insert(pair.arcidA)
+        }
+
+        var visited: Set<String> = []
+        visited.reserveCapacity(adjacency.count)
+
+        var groups: [[String]] = []
+        groups.reserveCapacity(adjacency.count)
+
+        for arcid in adjacency.keys.sorted() {
+            if visited.contains(arcid) { continue }
+
+            var stack: [String] = [arcid]
+            visited.insert(arcid)
+
+            var component: [String] = []
+            component.reserveCapacity(4)
+
+            while let current = stack.popLast() {
+                component.append(current)
+                for next in adjacency[current, default: []] where !visited.contains(next) {
+                    visited.insert(next)
+                    stack.append(next)
+                }
+            }
+
+            if component.count > 1 {
+                groups.append(component.sorted())
+            }
+        }
+
+        groups.sort { a, b in
+            if a.count != b.count { return a.count > b.count }
+            return (a.first ?? "") < (b.first ?? "")
+        }
+        return groups
     }
 
     private static func hamming(_ a: UInt64, _ b: UInt64) -> Int {

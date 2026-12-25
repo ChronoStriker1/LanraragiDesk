@@ -138,16 +138,7 @@ final class DuplicateScanViewModel: ObservableObject {
 
                 status = .running("Indexing covers…")
 
-                let account = "apiKey.\(profile.id.uuidString)"
-                let apiKeyString = try KeychainService.getString(account: account)
-                let apiKey = apiKeyString.map { LANraragiAPIKey($0) }
-
-                let client = LANraragiClient(configuration: .init(
-                    baseURL: profile.baseURL,
-                    apiKey: apiKey,
-                    acceptLanguage: profile.language,
-                    maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-                ))
+                let client = try await LANraragiClientProvider.shared.client(for: profile)
 
                 let indexer = FingerprintIndexer()
                 try await indexer.run(
@@ -225,7 +216,6 @@ final class DuplicateScanViewModel: ObservableObject {
             return message
         }
 
-        // Keep the Manage tab list fresh; newest decision should appear first.
         notMatches.removeAll { $0 == storedPair }
         notMatches.append(storedPair)
         notMatches = Self.sortNotMatchesForDisplay(notMatches)
@@ -236,7 +226,7 @@ final class DuplicateScanViewModel: ObservableObject {
                 (p.arcidA == pair.arcidA && p.arcidB == pair.arcidB) ||
                 (p.arcidA == pair.arcidB && p.arcidB == pair.arcidA)
             }
-            r.groups = makeGroups(from: r.pairs)
+            r.groups = DuplicateFinder.makeGroups(from: r.pairs)
             result = r
             resultRevision &+= 1
         }
@@ -283,9 +273,9 @@ final class DuplicateScanViewModel: ObservableObject {
 
             var removedPairs = Set<IndexStore.NotDuplicatePair>()
 
-            func prunePairs(containing arcid: String) throws -> Int {
+            func prunePairs(containing arcid: String) throws {
                 let matchingPairs = pairs.filter { $0.arcidA == arcid || $0.arcidB == arcid }
-                if matchingPairs.isEmpty { return 0 }
+                if matchingPairs.isEmpty { return }
 
                 for pair in matchingPairs where !removedPairs.contains(pair) {
                     try store.removeNotDuplicatePair(profileID: profile.id, arcidA: pair.arcidA, arcidB: pair.arcidB)
@@ -294,7 +284,6 @@ final class DuplicateScanViewModel: ObservableObject {
 
                 pairs.removeAll { $0.arcidA == arcid || $0.arcidB == arcid }
                 notMatches.removeAll { $0.arcidA == arcid || $0.arcidB == arcid }
-                return matchingPairs.count
             }
 
             // Each pair references two arcids; dedupe so a shared arcid across many
@@ -307,7 +296,6 @@ final class DuplicateScanViewModel: ObservableObject {
                 if seenArcids.insert(pair.arcidB).inserted { uniqueArcids.append(pair.arcidB) }
             }
 
-            let progress = NotMatchCheckProgress()
             let archives = self.archives
             let existsCheck = self.archiveExistsCheck
             let existsByArcid: [String: Bool] = try await withThrowingTaskGroup(
@@ -329,15 +317,14 @@ final class DuplicateScanViewModel: ObservableObject {
                 out.reserveCapacity(uniqueArcids.count)
                 for try await (arcid, exists) in group {
                     out[arcid] = exists
-                    let checked = await progress.increment()
-                    notMatchRefreshMessage = "Checking archives \(checked)/\(uniqueArcids.count)..."
+                    notMatchRefreshMessage = "Checking archives \(out.count)/\(uniqueArcids.count)..."
                 }
                 return out
             }
 
             for arcid in uniqueArcids where existsByArcid[arcid] == false {
                 notMatchRefreshMessage = "Removing stale Not a match pairs for \(arcid)..."
-                _ = try prunePairs(containing: arcid)
+                try prunePairs(containing: arcid)
             }
 
             if !removedPairs.isEmpty {
@@ -419,7 +406,7 @@ final class DuplicateScanViewModel: ObservableObject {
 
         if var r = result {
             r.pairs.removeAll { $0.arcidA == arcid || $0.arcidB == arcid }
-            r.groups = makeGroups(from: r.pairs)
+            r.groups = DuplicateFinder.makeGroups(from: r.pairs)
             result = r
             resultRevision &+= 1
         }
@@ -435,59 +422,6 @@ final class DuplicateScanViewModel: ObservableObject {
         if !wasAlreadyCancelled {
             log(.warning, "Duplicate scan cancelled")
         }
-    }
-
-    func clearResults() {
-        cancel()
-        result = nil
-        resultRevision &+= 1
-        log(.action, "Cleared duplicate scan results")
-    }
-
-    private func makeGroups(from pairs: [DuplicateScanResult.Pair]) -> [[String]] {
-        guard !pairs.isEmpty else { return [] }
-
-        var adjacency: [String: Set<String>] = [:]
-        adjacency.reserveCapacity(pairs.count * 2)
-
-        for pair in pairs {
-            adjacency[pair.arcidA, default: []].insert(pair.arcidB)
-            adjacency[pair.arcidB, default: []].insert(pair.arcidA)
-        }
-
-        var visited: Set<String> = []
-        visited.reserveCapacity(adjacency.count)
-
-        var groups: [[String]] = []
-        groups.reserveCapacity(adjacency.count)
-
-        for arcid in adjacency.keys.sorted() {
-            if visited.contains(arcid) { continue }
-
-            var stack: [String] = [arcid]
-            visited.insert(arcid)
-
-            var component: [String] = []
-            component.reserveCapacity(4)
-
-            while let current = stack.popLast() {
-                component.append(current)
-                for next in adjacency[current, default: []] where !visited.contains(next) {
-                    visited.insert(next)
-                    stack.append(next)
-                }
-            }
-
-            if component.count > 1 {
-                groups.append(component.sorted())
-            }
-        }
-
-        groups.sort { a, b in
-            if a.count != b.count { return a.count > b.count }
-            return (a.first ?? "") < (b.first ?? "")
-        }
-        return groups
     }
 
     private func loadTankoubonMemberships(client: LANraragiClient) async throws -> [String: Set<String>] {
@@ -536,17 +470,5 @@ final class DuplicateScanViewModel: ObservableObject {
             if a.arcidA != b.arcidA { return a.arcidA < b.arcidA }
             return a.arcidB < b.arcidB
         }
-    }
-
-}
-
-/// Tracks how many concurrent archive-existence checks have completed, so progress
-/// text can be reported while requests are in flight rather than only at the end.
-private actor NotMatchCheckProgress {
-    private var checked = 0
-
-    func increment() -> Int {
-        checked += 1
-        return checked
     }
 }
