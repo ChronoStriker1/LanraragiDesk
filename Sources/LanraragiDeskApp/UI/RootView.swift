@@ -223,12 +223,8 @@ struct RootView: View {
         VStack(alignment: .leading, spacing: 14) {
             runCard(profile: profile)
 
-            if appModel.duplicates.result != nil {
-                reviewTab(profile: profile)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                noResultsPlaceholder
-            }
+            reviewTab(profile: profile)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
