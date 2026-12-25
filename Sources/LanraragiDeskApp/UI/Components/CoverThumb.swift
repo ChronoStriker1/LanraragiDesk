@@ -55,6 +55,13 @@ enum CoverThumbLoadOwnership {
         !isCancelled && active == candidate
     }
 
+    static func decodedOutcome(for image: NSImage?) -> (image: NSImage?, errorText: String?) {
+        if let image {
+            return (image, nil)
+        }
+        return (nil, "Decode failed")
+    }
+
     @MainActor
     @discardableResult
     static func commitIfCurrent(
@@ -319,8 +326,10 @@ struct CoverThumb: View {
                             candidate: loadToken,
                             isCancelled: Task.isCancelled
                         ) {
-                            image = decodedImage
-                            if let decodedImage {
+                            let outcome = CoverThumbLoadOwnership.decodedOutcome(for: decodedImage)
+                            image = outcome.image
+                            errorText = outcome.errorText
+                            if let decodedImage = outcome.image {
                                 CoverThumbCache.insert(decodedImage, for: request)
                             }
                         }

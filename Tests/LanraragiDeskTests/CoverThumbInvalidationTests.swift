@@ -41,6 +41,17 @@ final class CoverThumbInvalidationTests: XCTestCase {
         )
     }
 
+    func testDecodedOutcomeSetsErrorWhenThumbnailDecodeReturnsNil() {
+        let failed = CoverThumbLoadOwnership.decodedOutcome(for: nil)
+        XCTAssertNil(failed.image)
+        XCTAssertEqual(failed.errorText, "Decode failed")
+
+        let validImage = NSImage(size: NSSize(width: 8, height: 8))
+        let succeeded = CoverThumbLoadOwnership.decodedOutcome(for: validImage)
+        XCTAssertTrue(succeeded.image === validImage)
+        XCTAssertNil(succeeded.errorText)
+    }
+
     func testLoadOwnershipRejectsStaleCompletionWithSameRequestKey() {
         let request = CoverThumbRequestKey(
             profileID: UUID(),
