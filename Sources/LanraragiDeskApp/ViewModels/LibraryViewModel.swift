@@ -112,6 +112,10 @@ final class LibraryViewModel: ObservableObject {
         self.requestTimingHistory = LibraryRequestTimingHistory(capacity: requestTimingCapacity)
     }
 
+    func shouldRefreshForSortChange(to newSort: Sort) -> Bool {
+        loadGeneration?.sort != newSort
+    }
+
     func refresh(profile: Profile) {
         let generation = beginGeneration(profile: profile)
         Task { await loadMore(profile: profile, generationID: generation.id) }

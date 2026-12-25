@@ -303,8 +303,10 @@ struct LibraryView: View {
             Task { await vm.loadCategories(profile: profile) }
             Task { await prewarmTagSuggestions() }
         }
-        .onChange(of: vm.sort) { _, _ in
-            refreshLibrary()
+        .onChange(of: vm.sort) { _, newSort in
+            if vm.shouldRefreshForSortChange(to: newSort) {
+                refreshLibrary()
+            }
         }
         .onChange(of: vm.newOnly) { _, _ in
             refreshLibrary()

@@ -284,6 +284,29 @@ final class LibraryViewModelGenerationTests: XCTestCase {
         XCTAssertEqual(viewModel.arcids, ["arc-1", "arc-2"])
     }
 
+    func testDateAddedFallbackSortChangeDoesNotRequestRedundantRefreshOrClearBanner() async throws {
+        let loader = ControlledLibraryPageLoader()
+        let viewModel = makeViewModel(loader: loader)
+        let profile = makeProfile()
+
+        viewModel.sort = .newestAdded
+        let load = Task { await viewModel.loadMore(profile: profile) }
+        await loader.waitForRequestCount(1)
+        await loader.succeed(
+            call: 0,
+            arcids: ["arc-1"],
+            recordsFiltered: 1,
+            dateAddedSortSupport: false,
+            fellBackToTitle: true
+        )
+        _ = await load.value
+
+        XCTAssertEqual(viewModel.sort, .title)
+        XCTAssertNotNil(viewModel.bannerText)
+        XCTAssertFalse(viewModel.shouldRefreshForSortChange(to: .title))
+        XCTAssertTrue(viewModel.shouldRefreshForSortChange(to: .newestAdded))
+    }
+
     private func makeViewModel(loader: ControlledLibraryPageLoader) -> LibraryViewModel {
         LibraryViewModel(pageLoader: { _, request in
             try await loader.load(request: request)
