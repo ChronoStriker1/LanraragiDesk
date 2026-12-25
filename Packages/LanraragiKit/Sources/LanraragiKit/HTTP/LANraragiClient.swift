@@ -265,11 +265,8 @@ public final class LANraragiClient: Sendable {
 
     // MARK: - Tankoubons
 
-    public func listTankoubons(page: Int? = nil) async throws -> TankoubonList {
-        var items: [URLQueryItem] = []
-        if let page {
-            items.append(URLQueryItem(name: "page", value: String(page)))
-        }
+    public func listTankoubons() async throws -> TankoubonList {
+        let items = [URLQueryItem(name: "page", value: "-1")]
         return try await getJSON(path: "/api/tankoubons", queryItems: items)
     }
 
@@ -297,9 +294,8 @@ public final class LANraragiClient: Sendable {
         try await getJSON(path: "/api/tankoubons/\(id)")
     }
 
-    /// `page` of -1 returns all archives with full metadata.
-    public func getTankoubonFull(id: String, page: Int = -1) async throws -> TankoubonFullResponse {
-        let items = [URLQueryItem(name: "page", value: String(page))]
+    public func getTankoubonFull(id: String) async throws -> TankoubonFullResponse {
+        let items = [URLQueryItem(name: "page", value: "-1")]
         return try await getJSON(path: "/api/tankoubons/\(id)/full", queryItems: items)
     }
 

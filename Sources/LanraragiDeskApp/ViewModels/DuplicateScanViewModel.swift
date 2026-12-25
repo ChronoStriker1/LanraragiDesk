@@ -427,7 +427,7 @@ final class DuplicateScanViewModel: ObservableObject {
     private func loadTankoubonMemberships(client: LANraragiClient) async throws -> [String: Set<String>] {
         let tanks: [Tankoubon]
         do {
-            tanks = try await client.listTankoubons(page: -1).result
+            tanks = try await client.listTankoubons().result
         } catch let LANraragiError.httpStatus(code, _) where code == 404 || code == 405 {
             // Older LANraragi versions do not expose Tankoubons. Other failures abort
             // the scan so transient errors cannot reintroduce known sibling matches.

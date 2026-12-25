@@ -396,9 +396,8 @@ actor ArchiveLoader {
 
     func listTankoubons(profile: Profile) async throws -> [Tankoubon] {
         let client = try makeClient(profile: profile)
-        // Page -1 asks the server for the full unpaginated list.
         return try await limiter.withPermit {
-            try await client.listTankoubons(page: -1).result
+            try await client.listTankoubons().result
         }
     }
 
@@ -415,7 +414,7 @@ actor ArchiveLoader {
     func tankoubonWithArchiveMetadata(profile: Profile, tankID: String) async throws -> Tankoubon {
         let client = try makeClient(profile: profile)
         return try await limiter.withPermit {
-            try await client.getTankoubonFull(id: tankID, page: -1).result
+            try await client.getTankoubonFull(id: tankID).result
         }
     }
 
