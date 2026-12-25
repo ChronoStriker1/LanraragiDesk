@@ -138,8 +138,6 @@ final class NotMatchListPresentationTests: XCTestCase {
             skippedExactGroups: 0,
             approximateCandidates: 0,
             approximateEdges: 0,
-            skippedBuckets: 0,
-            excludedNotDuplicates: 0,
             excludedSameTankoubon: 0,
             durationSeconds: 0.1
         )
@@ -159,7 +157,7 @@ final class NotMatchListPresentationTests: XCTestCase {
         let dbURL = dir.appendingPathComponent("index.sqlite")
 
         let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
-        let store = try IndexStore(configuration: .init(url: dbURL))
+        let store = try IndexStore(url: dbURL)
         _ = try store.addNotDuplicatePair(profileID: profile.id, arcidA: "stale", arcidB: "kept", createdAt: 100)
         let userRemoved = try store.addNotDuplicatePair(profileID: profile.id, arcidA: "live-1", arcidB: "live-2", createdAt: 200)
 

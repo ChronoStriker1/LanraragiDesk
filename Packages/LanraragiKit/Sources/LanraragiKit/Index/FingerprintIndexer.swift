@@ -20,48 +20,23 @@ public struct IndexerConfig: Sendable {
 }
 
 public struct IndexerProgress: Sendable {
-    public enum Phase: Sendable, Equatable {
-        case starting
-        case enumerating(total: Int)
-        case indexing(total: Int)
-        case completed(total: Int)
-    }
-
-    public var phase: Phase
     public var startOffset: Int
     public var total: Int
     public var seen: Int
-    public var queued: Int
-    public var completed: Int
-    public var indexed: Int
-    public var skipped: Int
     public var failed: Int
-    public var currentArcid: String?
     public var firstError: String?
 
     public init(
-        phase: Phase,
         startOffset: Int,
         total: Int,
         seen: Int,
-        queued: Int,
-        completed: Int,
-        indexed: Int,
-        skipped: Int,
         failed: Int,
-        currentArcid: String?,
         firstError: String? = nil
     ) {
-        self.phase = phase
         self.startOffset = startOffset
         self.total = total
         self.seen = seen
-        self.queued = queued
-        self.completed = completed
-        self.indexed = indexed
-        self.skipped = skipped
         self.failed = failed
-        self.currentArcid = currentArcid
         self.firstError = firstError
     }
 }
@@ -86,7 +61,7 @@ public struct FingerprintIndexer {
         let ticker = ProgressTicker(minInterval: .milliseconds(500))
         let limiter = AsyncLimiter(limit: config.concurrency)
 
-        progress(await counters.snapshot(phase: .starting, total: 0, currentArcid: nil))
+        progress(await counters.snapshot(total: 0))
 
         var start = startOffset
 
@@ -94,7 +69,7 @@ public struct FingerprintIndexer {
         // Tanks must never enter the fingerprint index; always enumerate raw archives.
         var page = try await client.search(start: start, groupByTanks: false)
         let total = page.recordsTotal
-        progress(await counters.snapshot(phase: .enumerating(total: total), total: total, currentArcid: nil))
+        progress(await counters.snapshot(total: total))
 
         var seenArcids = Set<String>()
         seenArcids.reserveCapacity(total)
@@ -110,7 +85,7 @@ public struct FingerprintIndexer {
                 break
             }
 
-            progress(await counters.snapshot(phase: .indexing(total: total), total: total, currentArcid: nil))
+            progress(await counters.snapshot(total: total))
 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for item in page.data {
@@ -121,11 +96,8 @@ public struct FingerprintIndexer {
                     await counters.didSee()
 
                     if config.skipExisting, indexedArcids.contains(arcid) {
-                        await counters.didSkip()
                         continue
                     }
-
-                    await counters.didQueue()
 
                     group.addTask {
                         try await limiter.withPermit {
@@ -153,20 +125,12 @@ public struct FingerprintIndexer {
                                     )
                                 }
                                 try store.upsertFingerprints(records)
-
-                                await counters.didIndex()
                             } catch {
                                 await counters.didFail(message: "\(arcid): \(String(describing: error))")
                             }
 
-                            await counters.didComplete()
-
                             if await ticker.shouldEmit() {
-                                progress(await counters.snapshot(
-                                    phase: .indexing(total: total),
-                                    total: total,
-                                    currentArcid: arcid
-                                ))
+                                progress(await counters.snapshot(total: total))
                             }
                         }
                     }
@@ -192,7 +156,7 @@ public struct FingerprintIndexer {
             try store.pruneFingerprints(profileID: profileID, keeping: seenArcids)
         }
 
-        progress(await counters.snapshot(phase: .completed(total: total), total: total, currentArcid: nil))
+        progress(await counters.snapshot(total: total))
     }
 }
 
@@ -200,10 +164,6 @@ private actor Counters {
     private let startOffset: Int
 
     private var seen: Int = 0
-    private var queued: Int = 0
-    private var completed: Int = 0
-    private var indexed: Int = 0
-    private var skipped: Int = 0
     private var failed: Int = 0
     private var firstError: String?
 
@@ -215,22 +175,6 @@ private actor Counters {
         seen += 1
     }
 
-    func didQueue() {
-        queued += 1
-    }
-
-    func didComplete() {
-        completed += 1
-    }
-
-    func didIndex() {
-        indexed += 1
-    }
-
-    func didSkip() {
-        skipped += 1
-    }
-
     func didFail(message: String) {
         failed += 1
         if firstError == nil {
@@ -238,18 +182,12 @@ private actor Counters {
         }
     }
 
-    func snapshot(phase: IndexerProgress.Phase, total: Int, currentArcid: String?) -> IndexerProgress {
+    func snapshot(total: Int) -> IndexerProgress {
         IndexerProgress(
-            phase: phase,
             startOffset: startOffset,
             total: total,
             seen: seen,
-            queued: queued,
-            completed: completed,
-            indexed: indexed,
-            skipped: skipped,
             failed: failed,
-            currentArcid: currentArcid,
             firstError: firstError
         )
     }

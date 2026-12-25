@@ -51,8 +51,6 @@ public struct DuplicateScanStats: Sendable, Equatable {
     public var skippedExactGroups: Int
     public var approximateCandidates: Int
     public var approximateEdges: Int
-    public var skippedBuckets: Int
-    public var excludedNotDuplicates: Int
     public var excludedSameTankoubon: Int
     public var durationSeconds: Double
 
@@ -62,8 +60,6 @@ public struct DuplicateScanStats: Sendable, Equatable {
         skippedExactGroups: Int = 0,
         approximateCandidates: Int,
         approximateEdges: Int,
-        skippedBuckets: Int,
-        excludedNotDuplicates: Int,
         excludedSameTankoubon: Int = 0,
         durationSeconds: Double
     ) {
@@ -72,8 +68,6 @@ public struct DuplicateScanStats: Sendable, Equatable {
         self.skippedExactGroups = skippedExactGroups
         self.approximateCandidates = approximateCandidates
         self.approximateEdges = approximateEdges
-        self.skippedBuckets = skippedBuckets
-        self.excludedNotDuplicates = excludedNotDuplicates
         self.excludedSameTankoubon = excludedSameTankoubon
         self.durationSeconds = durationSeconds
     }
@@ -145,23 +139,6 @@ public enum DuplicateFinder {
         try Task.checkCancellation()
         await Task.yield()
         try Task.checkCancellation()
-
-        if fingerprints.isEmpty {
-            return DuplicateScanResult(
-                groups: [],
-                pairs: [],
-                stats: .init(
-                    archives: 0,
-                    exactGroups: 0,
-                    approximateCandidates: 0,
-                    approximateEdges: 0,
-                    skippedBuckets: 0,
-                    excludedNotDuplicates: 0,
-                    excludedSameTankoubon: 0,
-                    durationSeconds: 0
-                )
-            )
-        }
 
         let n = fingerprints.count
         var arcidToIndex: [String: Int] = [:]
@@ -247,8 +224,6 @@ public enum DuplicateFinder {
             }
         }
 
-        var skippedBuckets = 0
-        var excludedNotDuplicates = 0
         var approximateCandidates = 0
         var approximateEdges = 0
 
@@ -282,26 +257,19 @@ public enum DuplicateFinder {
                 let idxs = element.value
 
                 if idxs.count < 2 { continue }
-                if idxs.count > config.bucketMaxSize {
-                    skippedBuckets += 1
-                    continue
-                }
+                if idxs.count > config.bucketMaxSize { continue }
 
                 for aPos in 0..<(idxs.count - 1) {
                     let ia = idxs[aPos]
                     let a = fingerprints[ia]
                     for bPos in (aPos + 1)..<idxs.count {
                         let ib = idxs[bPos]
-                        if ia == ib { continue }
 
                         let key = pairKey(ia, ib)
                         if seenPairs.contains(key) { continue }
                         seenPairs.insert(key)
 
-                        if excludedNotDupKeys.contains(key) {
-                            excludedNotDuplicates += 1
-                            continue
-                        }
+                        if excludedNotDupKeys.contains(key) { continue }
 
                         approximateCandidates += 1
 
@@ -370,8 +338,6 @@ public enum DuplicateFinder {
             skippedExactGroups: skippedExactGroups,
             approximateCandidates: approximateCandidates,
             approximateEdges: approximateEdges,
-            skippedBuckets: skippedBuckets,
-            excludedNotDuplicates: excludedNotDuplicates,
             excludedSameTankoubon: excludedSameTankoubonKeys.count,
             durationSeconds: duration
         )
@@ -384,19 +350,7 @@ public enum DuplicateFinder {
             return a.arcidB < b.arcidB
         }
 
-        // Remove duplicates (can happen if exact + approximate both hit).
-        var uniqPairs: [DuplicateScanResult.Pair] = []
-        uniqPairs.reserveCapacity(pairs.count)
-        var seenPairKeys = Set<String>()
-        seenPairKeys.reserveCapacity(pairs.count)
-        for p in pairs {
-            let key = "\(p.arcidA)|\(p.arcidB)"
-            if seenPairKeys.insert(key).inserted {
-                uniqPairs.append(p)
-            }
-        }
-
-        return DuplicateScanResult(groups: groups, pairs: uniqPairs, stats: stats)
+        return DuplicateScanResult(groups: groups, pairs: pairs, stats: stats)
     }
 
     private static func hamming(_ a: UInt64, _ b: UInt64) -> Int {

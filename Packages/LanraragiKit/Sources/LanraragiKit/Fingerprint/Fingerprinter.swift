@@ -120,13 +120,13 @@ public enum Fingerprinter {
     private static func dHash(from cropARGB: vImage_Buffer) throws -> UInt64 {
         // 9x8 luma
         let luma = try scaledLuma(from: cropARGB, dstWidth: 9, dstHeight: 8)
-        return dHashFromLuma(width: 9, height: 8, pixels: luma)
+        return dHashFromLuma(pixels: luma)
     }
 
     private static func aHash(from cropARGB: vImage_Buffer) throws -> UInt64 {
         // 8x8 luma
         let luma = try scaledLuma(from: cropARGB, dstWidth: 8, dstHeight: 8)
-        return aHashFromLuma(width: 8, height: 8, pixels: luma)
+        return aHashFromLuma(pixels: luma)
     }
 
     private static func scaledLuma(from src: vImage_Buffer, dstWidth: Int, dstHeight: Int) throws -> [UInt8] {
@@ -185,16 +185,14 @@ public enum Fingerprinter {
         return Array(buf)
     }
 
-    private static func dHashFromLuma(width: Int, height: Int, pixels: [UInt8]) -> UInt64 {
-        precondition(width == 9)
-        precondition(height == 8)
-        precondition(pixels.count == width * height)
+    private static func dHashFromLuma(pixels: [UInt8]) -> UInt64 {
+        precondition(pixels.count == 9 * 8)
 
         var out: UInt64 = 0
         var bit: UInt64 = 1 << 63
 
-        for y in 0..<height {
-            let row = y * width
+        for y in 0..<8 {
+            let row = y * 9
             for x in 0..<8 {
                 let a = pixels[row + x]
                 let b = pixels[row + x + 1]
@@ -208,10 +206,8 @@ public enum Fingerprinter {
         return out
     }
 
-    private static func aHashFromLuma(width: Int, height: Int, pixels: [UInt8]) -> UInt64 {
-        precondition(width == 8)
-        precondition(height == 8)
-        precondition(pixels.count == width * height)
+    private static func aHashFromLuma(pixels: [UInt8]) -> UInt64 {
+        precondition(pixels.count == 8 * 8)
 
         var sum: Int = 0
         for p in pixels {

@@ -8,13 +8,13 @@ final class IndexStoreContentionTests: XCTestCase {
         let fixture = try TemporaryIndexDatabase()
         defer { fixture.remove() }
 
-        let lockingDatabase = try openDatabase(at: fixture.url)
+        let lockingDatabase = try openSQLiteDatabase(at: fixture.url)
         defer { sqlite3_close(lockingDatabase) }
-        try execute(lockingDatabase, "BEGIN IMMEDIATE TRANSACTION;")
+        try executeSQLite(lockingDatabase, "BEGIN IMMEDIATE TRANSACTION;")
         var transactionIsOpen = true
         defer {
             if transactionIsOpen {
-                try? execute(lockingDatabase, "ROLLBACK;")
+                try? executeSQLite(lockingDatabase, "ROLLBACK;")
             }
         }
 
@@ -22,7 +22,7 @@ final class IndexStoreContentionTests: XCTestCase {
         let openTask = Task.detached {
             await state.markStarted()
             do {
-                let store = try IndexStore(configuration: .init(url: fixture.url))
+                let store = try IndexStore(url: fixture.url)
                 withExtendedLifetime(store) {}
                 await state.markFinished(error: nil)
             } catch {
@@ -35,7 +35,7 @@ final class IndexStoreContentionTests: XCTestCase {
         let blockedSnapshot = await state.snapshot()
         XCTAssertFalse(blockedSnapshot.finished, "Migration should still be waiting for the writer lock")
 
-        try execute(lockingDatabase, "COMMIT;")
+        try executeSQLite(lockingDatabase, "COMMIT;")
         transactionIsOpen = false
         await openTask.value
 
@@ -48,17 +48,17 @@ final class IndexStoreContentionTests: XCTestCase {
         let fixture = try TemporaryIndexDatabase()
         defer { fixture.remove() }
 
-        let firstStore = try IndexStore(configuration: .init(url: fixture.url))
-        let secondStore = try IndexStore(configuration: .init(url: fixture.url))
+        let firstStore = try IndexStore(url: fixture.url)
+        let secondStore = try IndexStore(url: fixture.url)
         let profileID = try XCTUnwrap(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
 
-        let lockingDatabase = try openDatabase(at: fixture.url)
+        let lockingDatabase = try openSQLiteDatabase(at: fixture.url)
         defer { sqlite3_close(lockingDatabase) }
-        try execute(lockingDatabase, "BEGIN IMMEDIATE TRANSACTION;")
+        try executeSQLite(lockingDatabase, "BEGIN IMMEDIATE TRANSACTION;")
         var transactionIsOpen = true
         defer {
             if transactionIsOpen {
-                try? execute(lockingDatabase, "ROLLBACK;")
+                try? executeSQLite(lockingDatabase, "ROLLBACK;")
             }
         }
 
@@ -82,7 +82,7 @@ final class IndexStoreContentionTests: XCTestCase {
         let blockedSnapshot = await state.snapshot()
         XCTAssertFalse(blockedSnapshot.finished, "The second writer should wait instead of returning SQLITE_BUSY")
 
-        try execute(lockingDatabase, "COMMIT;")
+        try executeSQLite(lockingDatabase, "COMMIT;")
         transactionIsOpen = false
         await writeTask.value
 
@@ -105,34 +105,6 @@ final class IndexStoreContentionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(1))
         }
     }
-
-    private func openDatabase(at url: URL) throws -> OpaquePointer {
-        var database: OpaquePointer?
-        let rc = sqlite3_open_v2(
-            url.path,
-            &database,
-            SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
-            nil
-        )
-        guard rc == SQLITE_OK, let database else {
-            let message = database.map { String(cString: sqlite3_errmsg($0)) }
-            if let database {
-                sqlite3_close(database)
-            }
-            throw IndexStore.IndexStoreError.sqlite(rc: rc, message: message)
-        }
-        return database
-    }
-
-    private func execute(_ database: OpaquePointer, _ sql: String) throws {
-        let rc = sqlite3_exec(database, sql, nil, nil, nil)
-        guard rc == SQLITE_OK else {
-            throw IndexStore.IndexStoreError.sqlite(
-                rc: rc,
-                message: String(cString: sqlite3_errmsg(database))
-            )
-        }
-    }
 }
 
 private actor AsyncOperationState {
@@ -151,21 +123,5 @@ private actor AsyncOperationState {
 
     func snapshot() -> (started: Bool, finished: Bool, error: String?) {
         (started, finished, error)
-    }
-}
-
-private struct TemporaryIndexDatabase: Sendable {
-    let directory: URL
-    let url: URL
-
-    init() throws {
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LanraragiKitTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        url = directory.appendingPathComponent("index.sqlite")
-    }
-
-    func remove() {
-        try? FileManager.default.removeItem(at: directory)
     }
 }

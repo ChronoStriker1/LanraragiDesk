@@ -3,27 +3,11 @@ import Foundation
 public enum FingerprintKind: Int, Sendable, Codable {
     case dHash = 0
     case aHash = 1
-
-    public var debugName: String {
-        switch self {
-        case .dHash: return "dHash"
-        case .aHash: return "aHash"
-        }
-    }
 }
 
 public enum FingerprintCrop: Int, Sendable, Codable {
     case full = 0
     case center90 = 1
-    case center75 = 2
-
-    public var debugName: String {
-        switch self {
-        case .full: return "full"
-        case .center90: return "center90"
-        case .center75: return "center75"
-        }
-    }
 }
 
 public struct FingerprintRecord: Sendable, Equatable {

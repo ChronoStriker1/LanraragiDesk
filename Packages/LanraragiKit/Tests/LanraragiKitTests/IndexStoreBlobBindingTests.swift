@@ -5,13 +5,10 @@ import XCTest
 
 final class IndexStoreBlobBindingTests: XCTestCase {
     func testEmptyDataIsStoredAsEmptyBlob() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LanraragiKitTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = try TemporaryIndexDatabase()
+        defer { fixture.remove() }
 
-        let url = directory.appendingPathComponent("index.sqlite")
-        let store = try IndexStore(configuration: .init(url: url))
+        let store = try IndexStore(url: fixture.url)
         let profileID = try XCTUnwrap(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
         try store.upsertFingerprints([
             .init(
@@ -26,13 +23,7 @@ final class IndexStoreBlobBindingTests: XCTestCase {
             ),
         ])
 
-        var database: OpaquePointer?
-        let openRC = sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil)
-        guard openRC == SQLITE_OK, let database else {
-            defer { if let database { sqlite3_close(database) } }
-            XCTFail("Unable to reopen test database: \(openRC)")
-            return
-        }
+        let database = try openSQLiteDatabase(at: fixture.url, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
         defer { sqlite3_close(database) }
 
         var statement: OpaquePointer?

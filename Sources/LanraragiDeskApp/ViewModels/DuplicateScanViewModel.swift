@@ -125,7 +125,7 @@ final class DuplicateScanViewModel: ObservableObject {
             }
 
             do {
-                let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+                let store = try IndexStore(url: AppPaths.indexDBURL())
 
                 // The index is incremental: existing fingerprints are reused, new archives
                 // are indexed, and fingerprints of deleted archives are pruned after a full
@@ -133,7 +133,7 @@ final class DuplicateScanViewModel: ObservableObject {
                 // server-side) while keeping user-made exclusions.
                 if rebuildIndex {
                     status = .running("Resetting local index…")
-                    try store.resetFingerprintIndex(profileID: profile.id, keepNotDuplicates: true)
+                    try store.resetFingerprintIndex(profileID: profile.id)
                 }
 
                 status = .running("Indexing covers…")
@@ -212,7 +212,7 @@ final class DuplicateScanViewModel: ObservableObject {
         // Persist immediately so future scans won't show this again.
         let storedPair: IndexStore.NotDuplicatePair
         do {
-            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
+            let store = try IndexStore(url: try indexDBURLProvider())
             storedPair = try store.addNotDuplicatePair(
                 profileID: profile.id,
                 arcidA: pair.arcidA,
@@ -249,7 +249,7 @@ final class DuplicateScanViewModel: ObservableObject {
         let previousCount = notMatches.count
         let previousMatches = notMatches
         do {
-            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
+            let store = try IndexStore(url: try indexDBURLProvider())
             try store.clearNotDuplicatePairs(profileID: profile.id)
         } catch {
             notMatchRefreshError = "Failed to clear exclusions: \(ErrorPresenter.short(error))"
@@ -275,7 +275,7 @@ final class DuplicateScanViewModel: ObservableObject {
         }
 
         do {
-            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
+            let store = try IndexStore(url: try indexDBURLProvider())
             var pairs = try store.loadNotDuplicatePairsNewestFirst(profileID: profile.id)
 
             notMatches = pairs
@@ -351,7 +351,7 @@ final class DuplicateScanViewModel: ObservableObject {
 
     func removeNotDuplicatePair(profile: Profile, pair: IndexStore.NotDuplicatePair) {
         do {
-            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
+            let store = try IndexStore(url: try indexDBURLProvider())
             try store.removeNotDuplicatePair(profileID: profile.id, arcidA: pair.arcidA, arcidB: pair.arcidB)
         } catch {
             notMatchRefreshError = "Failed to remove exclusion: \(ErrorPresenter.short(error))"
@@ -369,7 +369,7 @@ final class DuplicateScanViewModel: ObservableObject {
         hasUndoableNotMatchChange = !notMatchUndoStack.isEmpty
 
         do {
-            let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+            let store = try IndexStore(url: AppPaths.indexDBURL())
             switch action {
             case .removed(let pair):
                 try store.addNotDuplicatePair(profileID: profile.id, arcidA: pair.arcidA, arcidB: pair.arcidB, createdAt: pair.createdAt)
@@ -510,7 +510,7 @@ final class DuplicateScanViewModel: ObservableObject {
     }
 
     private func purgeStoredNotDuplicatePairs(profile: Profile, containing arcid: String) throws -> Int {
-        let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+        let store = try IndexStore(url: AppPaths.indexDBURL())
         let stored = try store.loadNotDuplicatePairs(profileID: profile.id)
 
         var removed = 0

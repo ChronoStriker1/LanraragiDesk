@@ -45,15 +45,6 @@ public final class IndexStore: @unchecked Sendable {
         }
     }
 
-    public struct Configuration: Sendable {
-        public var url: URL
-
-        public init(url: URL) {
-            self.url = url
-        }
-    }
-
-    private let config: Configuration
     private let queue = DispatchQueue(label: "LanraragiKit.IndexStore")
 
     private var db: OpaquePointer?
@@ -69,12 +60,10 @@ public final class IndexStore: @unchecked Sendable {
     private var stmtDeleteNotDuplicates: OpaquePointer?
     private var stmtDeleteNotDuplicatePair: OpaquePointer?
 
-    public init(configuration: Configuration) throws {
-        self.config = configuration
-
+    public init(url: URL) throws {
         try queue.sync {
             var db: OpaquePointer?
-            try Self.open(url: configuration.url, db: &db)
+            try Self.open(url: url, db: &db)
             self.db = db
 
             guard let opened = db else {
@@ -186,18 +175,6 @@ public final class IndexStore: @unchecked Sendable {
                 sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_PASSIVE, nil, nil)
                 sqlite3_close(db)
             }
-
-            db = nil
-            stmtUpsertProfile = nil
-            stmtUpsertFingerprint = nil
-            stmtGetLastStart = nil
-            stmtSetLastStart = nil
-            stmtSelectScanFingerprints = nil
-            stmtSelectNotDuplicates = nil
-            stmtSelectNotDuplicatePair = nil
-            stmtInsertNotDuplicate = nil
-            stmtDeleteNotDuplicates = nil
-            stmtDeleteNotDuplicatePair = nil
         }
     }
 
@@ -245,16 +222,13 @@ public final class IndexStore: @unchecked Sendable {
     /// Upserts all fingerprint records for one archive inside a single transaction,
     /// instead of committing (and fsyncing) once per record.
     public func upsertFingerprints(_ fps: [FingerprintRecord]) throws {
-        // Keep accepting the public enum case for source compatibility, but do not
-        // reintroduce the deprecated, unconsumed crop into the index.
-        let supportedFingerprints = fps.filter { $0.crop != .center75 }
-        guard !supportedFingerprints.isEmpty else { return }
+        guard !fps.isEmpty else { return }
         try queue.sync {
             guard let db, let stmtUpsertFingerprint else { throw IndexStoreError.notOpen }
 
             try Self.exec(db, "BEGIN IMMEDIATE TRANSACTION;")
             do {
-                for fp in supportedFingerprints {
+                for fp in fps {
                     sqlite3_reset(stmtUpsertFingerprint)
                     sqlite3_clear_bindings(stmtUpsertFingerprint)
 
@@ -509,25 +483,12 @@ public final class IndexStore: @unchecked Sendable {
         }
     }
 
-    /// Clears the fingerprint index state so the next scan re-indexes covers.
-    /// Pass a `profileID` to scope the reset to one profile; `nil` clears all profiles.
-    /// By default, this keeps `not_duplicates` decisions.
-    public func resetFingerprintIndex(profileID: UUID? = nil, keepNotDuplicates: Bool = true) throws {
+    /// Clears the fingerprint index state for one profile while keeping `not_duplicates` decisions.
+    public func resetFingerprintIndex(profileID: UUID) throws {
         try queue.sync {
             guard let db else { throw IndexStoreError.notOpen }
-            if let profileID {
-                try execForProfile(db, sql: "DELETE FROM fingerprints WHERE profile_id = ?;", profileID: profileID)
-                try execForProfile(db, sql: "DELETE FROM index_state WHERE profile_id = ?;", profileID: profileID)
-                if !keepNotDuplicates {
-                    try execForProfile(db, sql: "DELETE FROM not_duplicates WHERE profile_id = ?;", profileID: profileID)
-                }
-            } else {
-                try Self.exec(db, "DELETE FROM fingerprints;")
-                try Self.exec(db, "DELETE FROM index_state;")
-                if !keepNotDuplicates {
-                    try Self.exec(db, "DELETE FROM not_duplicates;")
-                }
-            }
+            try execForProfile(db, sql: "DELETE FROM fingerprints WHERE profile_id = ?;", profileID: profileID)
+            try execForProfile(db, sql: "DELETE FROM index_state WHERE profile_id = ?;", profileID: profileID)
             // Best-effort: shrink WAL after large deletes.
             try? Self.exec(db, "PRAGMA wal_checkpoint(TRUNCATE);")
         }
@@ -537,28 +498,11 @@ public final class IndexStore: @unchecked Sendable {
     /// Returns the number of arcids pruned.
     @discardableResult
     public func pruneFingerprints(profileID: UUID, keeping arcids: Set<String>) throws -> Int {
-        try queue.sync {
+        let stale = try loadIndexedArcids(profileID: profileID).subtracting(arcids)
+        if stale.isEmpty { return 0 }
+
+        return try queue.sync {
             guard let db else { throw IndexStoreError.notOpen }
-
-            let selectStmt = try Self.prepare(db, sql: "SELECT DISTINCT arcid FROM fingerprints WHERE profile_id = ?;")
-            defer { sqlite3_finalize(selectStmt) }
-            try bindText(selectStmt, index: 1, value: profileID.uuidString)
-
-            var stale: [String] = []
-            while true {
-                let rc = sqlite3_step(selectStmt)
-                if rc == SQLITE_DONE { break }
-                if rc != SQLITE_ROW {
-                    throw IndexStoreError.sqlite(rc: rc, message: Self.errorMessage(db))
-                }
-                guard let c = sqlite3_column_text(selectStmt, 0) else { continue }
-                let arcid = String(cString: c)
-                if !arcids.contains(arcid) {
-                    stale.append(arcid)
-                }
-            }
-
-            if stale.isEmpty { return 0 }
 
             let deleteStmt = try Self.prepare(db, sql: "DELETE FROM fingerprints WHERE profile_id = ? AND arcid = ?;")
             defer { sqlite3_finalize(deleteStmt) }
@@ -623,7 +567,6 @@ public final class IndexStore: @unchecked Sendable {
         try exec(db, "PRAGMA journal_mode = WAL;")
         try exec(db, "PRAGMA synchronous = NORMAL;")
         try exec(db, "PRAGMA temp_store = MEMORY;")
-        try exec(db, "PRAGMA foreign_keys = ON;")
 
         // Keep WAL bounded; large libraries can otherwise grow the -wal file until the disk fills.
         try exec(db, "PRAGMA wal_autocheckpoint = 1000;")
@@ -677,22 +620,19 @@ public final class IndexStore: @unchecked Sendable {
         ON fingerprints(profile_id, kind, crop, hash64);
         """)
 
-        // We keep checksums in the fingerprints table for compatibility, but we do not index them:
-        // most rows store an empty BLOB to keep storage down, and checksum grouping is done in-memory.
+        // Checksums are not indexed because checksum grouping happens in memory.
         try exec(db, "DROP INDEX IF EXISTS idx_fingerprints_profile_checksum;")
 
         try pruneDeprecatedCenter75FingerprintsIfNeeded(db: db)
     }
 
-    /// Version 1 stops persisting the unused center75 crop. The enum case remains public so
-    /// existing clients can still decode or construct legacy values, while the migration only
-    /// removes rows whose crop is explicitly center75 and leaves all other index data intact.
+    /// Version 1 removes deprecated center75 rows (crop = 2) and leaves all other index data intact.
     private static func pruneDeprecatedCenter75FingerprintsIfNeeded(db: OpaquePointer) throws {
         guard try userVersion(db) < center75PruneSchemaVersion else { return }
 
         try exec(db, "BEGIN IMMEDIATE TRANSACTION;")
         do {
-            try exec(db, "DELETE FROM fingerprints WHERE crop = \(FingerprintCrop.center75.rawValue);")
+            try exec(db, "DELETE FROM fingerprints WHERE crop = 2;")
             try exec(db, "PRAGMA user_version = \(center75PruneSchemaVersion);")
             try exec(db, "COMMIT;")
         } catch {

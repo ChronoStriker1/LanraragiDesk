@@ -4,14 +4,10 @@ import XCTest
 
 final class NotDuplicateTimestampTests: XCTestCase {
     func testConflictKeepsStoredTimestampAndNewestFirstOrder() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LanraragiKitTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = try TemporaryIndexDatabase()
+        defer { fixture.remove() }
 
-        let store = try IndexStore(configuration: .init(
-            url: directory.appendingPathComponent("index.sqlite")
-        ))
+        let store = try IndexStore(url: fixture.url)
         let profileID = try XCTUnwrap(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
 
         let original = try store.addNotDuplicatePair(
