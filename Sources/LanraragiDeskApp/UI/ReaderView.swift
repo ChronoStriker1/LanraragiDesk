@@ -997,11 +997,8 @@ struct ReaderView: View {
     private func openInLANraragi() {
         guard
             let profile = currentProfile,
-            var comps = URLComponents(url: profile.baseURL, resolvingAgainstBaseURL: false)
+            let url = profile.readerURL(for: route.arcid)
         else { return }
-        comps.path = "/reader"
-        comps.queryItems = [URLQueryItem(name: "id", value: route.arcid)]
-        guard let url = comps.url else { return }
         NSWorkspace.shared.open(url)
         appModel.activity.add(.init(kind: .action, title: "Opened in LANraragi", detail: route.arcid, component: "Reader"))
     }

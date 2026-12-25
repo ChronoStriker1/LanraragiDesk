@@ -412,10 +412,7 @@ private struct MainPageCarouselCard: View {
     }
 
     private func openArchiveInBrowser() {
-        guard var comps = URLComponents(url: profile.baseURL, resolvingAgainstBaseURL: false) else { return }
-        comps.path = "/reader"
-        comps.queryItems = [URLQueryItem(name: "id", value: metadata.arcid)]
-        guard let url = comps.url else { return }
+        guard let url = profile.readerURL(for: metadata.arcid) else { return }
         NSWorkspace.shared.open(url)
     }
 

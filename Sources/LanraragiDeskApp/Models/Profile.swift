@@ -12,4 +12,17 @@ struct Profile: Identifiable, Codable, Equatable {
         self.baseURL = baseURL
         self.language = language
     }
+
+    func readerURL(for arcid: String) -> URL? {
+        let trimmed = arcid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        var basePath = comps.path
+        while basePath.hasSuffix("/") {
+            basePath.removeLast()
+        }
+        comps.path = basePath + "/reader"
+        comps.queryItems = [URLQueryItem(name: "id", value: trimmed)]
+        return comps.url
+    }
 }

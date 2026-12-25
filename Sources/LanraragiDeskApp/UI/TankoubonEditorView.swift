@@ -373,10 +373,7 @@ private struct TankoubonDetailView: View {
     }
 
     private func openInBrowser() {
-        guard var comps = URLComponents(url: profile.baseURL, resolvingAgainstBaseURL: false) else { return }
-        comps.path = "/reader"
-        comps.queryItems = [URLQueryItem(name: "id", value: tank.id)]
-        guard let url = comps.url else { return }
+        guard let url = profile.readerURL(for: tank.id) else { return }
         NSWorkspace.shared.open(url)
     }
 }

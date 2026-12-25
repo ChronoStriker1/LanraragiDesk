@@ -125,6 +125,28 @@ final class ReaderRouteTests: XCTestCase {
         XCTAssertFalse(route.startAtLastPage)
     }
 
+    func testProfileReaderURLPreservesServerBasePath() {
+        let withSubpath = Profile(name: "Sub", baseURL: URL(string: "https://lanraragi.example/lrr")!)
+        XCTAssertEqual(
+            withSubpath.readerURL(for: "abc123")?.absoluteString,
+            "https://lanraragi.example/lrr/reader?id=abc123"
+        )
+
+        let withTrailingSlash = Profile(name: "SubSlash", baseURL: URL(string: "https://lanraragi.example/lrr/")!)
+        XCTAssertEqual(
+            withTrailingSlash.readerURL(for: "abc123")?.absoluteString,
+            "https://lanraragi.example/lrr/reader?id=abc123"
+        )
+
+        let atRoot = Profile(name: "Root", baseURL: URL(string: "https://lanraragi.example")!)
+        XCTAssertEqual(
+            atRoot.readerURL(for: "abc123")?.absoluteString,
+            "https://lanraragi.example/reader?id=abc123"
+        )
+
+        XCTAssertNil(withSubpath.readerURL(for: "   "))
+    }
+
     private func makeContext(archives: [String]) -> TankoubonReaderContext {
         TankoubonReaderContext(
             tankID: "TANK_1",

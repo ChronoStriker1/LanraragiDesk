@@ -667,12 +667,7 @@ struct LibraryView: View {
     }
 
     private func openArchiveInBrowser(_ arcid: String) {
-        let trimmed = arcid.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        guard var comps = URLComponents(url: profile.baseURL, resolvingAgainstBaseURL: false) else { return }
-        comps.path = "/reader"
-        comps.queryItems = [URLQueryItem(name: "id", value: trimmed)]
-        guard let url = comps.url else { return }
+        guard let url = profile.readerURL(for: arcid) else { return }
         NSWorkspace.shared.open(url)
     }
 
