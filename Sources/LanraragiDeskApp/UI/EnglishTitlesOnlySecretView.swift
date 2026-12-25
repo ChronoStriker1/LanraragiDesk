@@ -161,8 +161,8 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
                 let plan = try await self.runService.buildPlan(
                     profile: profile,
                     translationConfig: translationConfig,
-                    report: { update in
-                        Task { @MainActor [weak self] in
+                    report: { [weak self] update in
+                        Task { @MainActor in
                             self?.receive(update, from: run)
                         }
                     }
@@ -227,8 +227,8 @@ final class EnglishTitlesOnlyViewModel: ObservableObject {
                 archives: archives,
                 plan: plan,
                 onlyArcids: subset,
-                report: { update in
-                    Task { @MainActor [weak self] in
+                report: { [weak self] update in
+                    Task { @MainActor in
                         self?.receive(update, from: run)
                     }
                 }

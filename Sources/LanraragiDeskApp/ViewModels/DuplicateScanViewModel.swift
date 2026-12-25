@@ -96,7 +96,8 @@ final class DuplicateScanViewModel: ObservableObject {
         status = .running("Preparing…")
         result = nil
 
-        task = Task {
+        task = Task { [weak self] in
+            guard let self else { return }
             defer {
                 if self.runID == rid {
                     self.task = nil
