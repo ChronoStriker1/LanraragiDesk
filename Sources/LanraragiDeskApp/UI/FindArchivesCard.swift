@@ -51,11 +51,6 @@ struct FindArchivesCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Existing saved “Tag equals” conditions are kept and now use complete exact-tag matching.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
                 HStack(spacing: 8) {
                     Text("Main page searches")
                         .font(.caption.weight(.semibold))
