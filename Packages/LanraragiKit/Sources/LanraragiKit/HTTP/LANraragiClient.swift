@@ -1180,7 +1180,7 @@ public final class LANraragiClient: Sendable {
     }
 
     private static func stringValue(_ value: Any?) -> String? {
-        guard let value else { return nil }
+        guard let value, !(value is NSNull) else { return nil }
         if let s = value as? String { return s }
         if let n = value as? NSNumber {
             if CFGetTypeID(n) == CFBooleanGetTypeID() {

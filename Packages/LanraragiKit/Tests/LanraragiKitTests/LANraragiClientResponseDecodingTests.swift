@@ -92,4 +92,26 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         XCTAssertEqual(params[1].defaultValue, "true")
         XCTAssertEqual(params[1].value, "false")
     }
+
+    func testPluginParameterTreatsJSONNullAsNilAndUsesFallbacks() throws {
+        let json = """
+        [
+          {
+            "id": "demo",
+            "name": "Demo",
+            "parameters": [
+              {"name": "cookie", "default_value": null, "desc": null},
+              {"name": "fallback", "default_value": null, "default": "abc", "desc": null, "description": "Fallback help"}
+            ]
+          }
+        ]
+        """
+        let plugins = try LANraragiClient.decodePluginsResponse(from: Data(json.utf8))
+        let params = try XCTUnwrap(plugins.first?.parameters)
+        XCTAssertEqual(params.count, 2)
+        XCTAssertNil(params[0].defaultValue)
+        XCTAssertNil(params[0].description)
+        XCTAssertEqual(params[1].defaultValue, "abc")
+        XCTAssertEqual(params[1].description, "Fallback help")
+    }
 }
