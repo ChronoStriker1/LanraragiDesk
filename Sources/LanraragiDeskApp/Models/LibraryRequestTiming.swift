@@ -109,17 +109,24 @@ enum LibraryRequestTimingFormatter {
         let seconds = max(0, rawSeconds)
 
         if seconds < 1 {
-            return "\(Int((seconds * 1_000).rounded())) ms"
+            let roundedMilliseconds = Int64((seconds * 1_000).rounded())
+            if roundedMilliseconds < 1_000 {
+                return "\(roundedMilliseconds) ms"
+            }
         }
         if seconds < 10 {
-            return String(format: "%.2f s", seconds)
+            let roundedHundredths = Int64((seconds * 100).rounded())
+            if roundedHundredths < 1_000 {
+                return String(format: "%.2f s", Double(roundedHundredths) / 100)
+            }
         }
-        if seconds < 60 {
-            return String(format: "%.1f s", seconds)
+        let roundedTenths = Int64((seconds * 10).rounded())
+        if roundedTenths < 600 {
+            return String(format: "%.1f s", Double(roundedTenths) / 10)
         }
 
-        let minutes = Int(seconds) / 60
-        let remainingSeconds = seconds - Double(minutes * 60)
-        return String(format: "%dm %.1f s", minutes, remainingSeconds)
+        let minutes = roundedTenths / 600
+        let remainingTenths = roundedTenths % 600
+        return String(format: "%dm %.1f s", minutes, Double(remainingTenths) / 10)
     }
 }

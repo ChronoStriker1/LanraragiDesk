@@ -19,6 +19,13 @@ final class LibraryRequestTimingTests: XCTestCase {
         XCTAssertEqual(LibraryRequestTimingFormatter.duration(.milliseconds(62_500)), "1m 2.5 s")
     }
 
+    func testDurationFormattingPromotesUnitsAcrossRoundingBoundaries() {
+        XCTAssertEqual(LibraryRequestTimingFormatter.duration(.microseconds(999_600)), "1.00 s")
+        XCTAssertEqual(LibraryRequestTimingFormatter.duration(.milliseconds(9_996)), "10.0 s")
+        XCTAssertEqual(LibraryRequestTimingFormatter.duration(.milliseconds(59_970)), "1m 0.0 s")
+        XCTAssertEqual(LibraryRequestTimingFormatter.duration(.milliseconds(119_970)), "2m 0.0 s")
+    }
+
     func testPageLoadClassificationBoundaries() {
         XCTAssertEqual(LibraryRequestTimingOperation.pageLoad(start: 0, query: "artist:test"), .search)
         XCTAssertEqual(LibraryRequestTimingOperation.pageLoad(start: 0, query: "  \n  "), .archivePage)
