@@ -462,6 +462,34 @@ struct BatchView: View {
         }
     }
 
+    func previewMetadata(
+        originalTitle: String,
+        originalTags: String,
+        originalSummary: String,
+        addTags: [String],
+        removeTags: [String],
+        includeTagEdits: Bool,
+        pluginPatch: PluginMetadataPatch?,
+        mode: PluginApplyMode
+    ) -> (title: String, tags: String, summary: String) {
+        var title = originalTitle
+        var tags = includeTagEdits ? applyTagEdits(old: originalTags, add: addTags, remove: removeTags) : originalTags
+        var summary = originalSummary
+        if let pluginPatch {
+            let applied = applyPluginPatch(
+                pluginPatch,
+                currentTitle: title,
+                currentTags: tags,
+                currentSummary: summary,
+                mode: mode
+            )
+            title = applied.title
+            tags = applied.tags
+            summary = applied.summary
+        }
+        return (title, tags, summary)
+    }
+
     func archiveDisplayName(metadata: ArchiveMetadata, arcid: String) -> String {
         let filename = (metadata.filename ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !filename.isEmpty { return filename }
@@ -503,8 +531,9 @@ struct BatchView: View {
             return .alreadyRunning
         }
 
-        let add = parseTags(addTagsText)
-        let remove = parseTags(removeTagsText)
+        let includeTagEdits = !executePlugin && purpose != .previewThenQueue
+        let add = includeTagEdits ? parseTags(addTagsText) : []
+        let remove = includeTagEdits ? parseTags(removeTagsText) : []
         let pluginID = selectedPluginID
         let pluginArgument = pluginArgText
         let applyMode = pluginApplyMode
@@ -536,13 +565,8 @@ struct BatchView: View {
                     let originalTags = (meta.tags ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     let originalSummary = (meta.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
-                    var previewTitle = originalTitle
-                    var previewTags = originalTags
-                    var previewSummary = originalSummary
                     var details: [String] = []
-                    if hasTagOps {
-                        previewTags = applyTagEdits(old: previewTags, add: add, remove: remove)
-                    }
+                    var resolvedPluginPatch: PluginMetadataPatch?
                     if let pluginID {
                         let pluginArg = pluginArgument.trimmingCharacters(in: .whitespacesAndNewlines)
                         if pluginArg.isEmpty {
@@ -560,16 +584,7 @@ struct BatchView: View {
                             )
                             switch PluginMetadataSupport.directResult(from: raw) {
                             case .patch(let patch):
-                                let applied = applyPluginPatch(
-                                    patch,
-                                    currentTitle: previewTitle,
-                                    currentTags: previewTags,
-                                    currentSummary: previewSummary,
-                                    mode: applyMode
-                                )
-                                previewTitle = applied.title
-                                previewTags = applied.tags
-                                previewSummary = applied.summary
+                                resolvedPluginPatch = patch
                                 details.append("Plugin preview executed without saving.")
                             case .noChanges:
                                 details.append("Plugin preview executed without saving.")
@@ -580,6 +595,20 @@ struct BatchView: View {
                             details.append("Plugin output not fetched in this preview.")
                         }
                     }
+
+                    let previewed = previewMetadata(
+                        originalTitle: originalTitle,
+                        originalTags: originalTags,
+                        originalSummary: originalSummary,
+                        addTags: add,
+                        removeTags: remove,
+                        includeTagEdits: includeTagEdits,
+                        pluginPatch: resolvedPluginPatch,
+                        mode: applyMode
+                    )
+                    let previewTitle = previewed.title
+                    let previewTags = previewed.tags
+                    let previewSummary = previewed.summary
 
                     details.append(contentsOf: summarizeMetadataChanges(
                         beforeTitle: originalTitle,

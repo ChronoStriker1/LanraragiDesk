@@ -186,6 +186,27 @@ final class BatchPreviewWorkflowTests: XCTestCase {
     }
 
     @MainActor
+    func testPluginBatchPreviewOmitsAddAndRemoveTagFields() {
+        let view = BatchView()
+        let patch = PluginMetadataPatch(title: "New Title", tags: "artist:New", summary: nil)
+
+        let pluginOnly = view.previewMetadata(
+            originalTitle: "Old Title",
+            originalTags: "language:English",
+            originalSummary: "Old Summary",
+            addTags: ["foo"],
+            removeTags: ["language:English"],
+            includeTagEdits: false,
+            pluginPatch: patch,
+            mode: .mergeWithExisting
+        )
+
+        XCTAssertEqual(pluginOnly.title, "New Title")
+        XCTAssertEqual(pluginOnly.tags, "language:English, artist:New")
+        XCTAssertEqual(pluginOnly.summary, "Old Summary")
+    }
+
+    @MainActor
     func testQueuedMetadataPatchUsesSelectedBatchApplyMode() {
         let view = BatchView()
         let patch = PluginMetadataPatch(
