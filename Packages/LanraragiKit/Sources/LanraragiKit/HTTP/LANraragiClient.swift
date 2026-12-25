@@ -187,39 +187,7 @@ public final class LANraragiClient: Sendable {
     }
 
     public func listCategories() async throws -> [Category] {
-        let data = try await getData(path: "/api/categories")
-        return try Self.decodeCategoriesResponse(from: data)
-    }
-
-    static func decodeCategoriesResponse(from data: Data) throws -> [Category] {
-        let obj = try decodeJSONObject(from: data)
-
-        // Common shapes:
-        // - [{"id":"...", "name":"...", "pinned":true}, ...]
-        // - {"categories":[...]}
-        // - {"id":"name", ...} (fallback; pinned not representable)
-        if let arr = obj as? [Any] {
-            return parseCategoriesArray(arr)
-        }
-        if let dict = obj as? [String: Any] {
-            if let categories = dict["categories"] {
-                guard let arr = categories as? [Any] else {
-                    throw decodingFailure("Expected categories to be an array.")
-                }
-                return parseCategoriesArray(arr)
-            }
-            // Fallback: mapping of id -> name
-            var out: [Category] = []
-            out.reserveCapacity(dict.count)
-            for (k, v) in dict {
-                if let name = v as? String {
-                    out.append(Category(id: k, name: name, pinned: false))
-                }
-            }
-            return out
-        }
-
-        throw decodingFailure("Expected a category array or object.")
+        try await getJSON(path: "/api/categories")
     }
 
     public func listPlugins(type: String = "metadata") async throws -> [PluginInfo] {
@@ -259,39 +227,6 @@ public final class LANraragiClient: Sendable {
         }
 
         throw decodingFailure("Expected a plugin array or object with a plugins array.")
-    }
-
-    private static func parseCategoriesArray(_ arr: [Any]) -> [Category] {
-        var out: [Category] = []
-        out.reserveCapacity(arr.count)
-
-        for item in arr {
-            if let dict = item as? [String: Any] {
-                let id = (dict["id"] as? String) ?? ""
-                let name = (dict["name"] as? String) ?? ""
-                let pinned: Bool = {
-                    if let b = dict["pinned"] as? Bool { return b }
-                    if let i = dict["pinned"] as? Int { return i != 0 }
-                    if let s = dict["pinned"] as? String {
-                        switch s.lowercased() {
-                        case "true", "1", "yes": return true
-                        default: return false
-                        }
-                    }
-                    return false
-                }()
-
-                out.append(Category(id: id, name: name, pinned: pinned))
-                continue
-            }
-
-            // Some servers might return category names as plain strings.
-            if let name = item as? String {
-                out.append(Category(id: name, name: name, pinned: false))
-            }
-        }
-
-        return out
     }
 
     public func queuePlugin(pluginID: String, arcid: String, arg: String? = nil) async throws -> MinionJob {

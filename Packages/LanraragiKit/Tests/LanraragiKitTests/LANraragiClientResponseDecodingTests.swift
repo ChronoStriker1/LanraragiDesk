@@ -34,12 +34,20 @@ final class LANraragiClientResponseDecodingTests: XCTestCase {
         }
     }
 
-    func testCategoriesRejectsUnexpectedTopLevelShape() {
+    func testCategoriesDecodesArrayAndRejectsUnexpectedShapes() throws {
+        let validJSON = #"[{"id":"SET_1","name":"Favorites","pinned":"1"},{"id":"SET_2","name":"Other","pinned":0}]"#
+        let decoded = try JSONDecoder().decode([LanraragiKit.Category].self, from: Data(validJSON.utf8))
+        XCTAssertEqual(decoded, [
+            LanraragiKit.Category(id: "SET_1", name: "Favorites", pinned: true),
+            LanraragiKit.Category(id: "SET_2", name: "Other", pinned: false),
+        ])
+
         XCTAssertThrowsError(
-            try LANraragiClient.decodeCategoriesResponse(from: Data(#""categories""#.utf8))
-        ) { error in
-            assertDecodingError(error)
-        }
+            try JSONDecoder().decode([LanraragiKit.Category].self, from: Data(#""categories""#.utf8))
+        )
+        XCTAssertThrowsError(
+            try JSONDecoder().decode([LanraragiKit.Category].self, from: Data(#"{"error":"msg"}"#.utf8))
+        )
     }
 
     func testPluginsRejectsUnexpectedObjectShape() {
