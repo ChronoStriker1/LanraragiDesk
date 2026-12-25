@@ -70,6 +70,21 @@ struct ArchiveLoaderFetchOverrides: Sendable {
     let archiveFiles: @Sendable (String, Bool) async throws -> ArchiveFilesResponse
     let absoluteURL: @Sendable (String) throws -> URL
     let bytes: @Sendable (URL) async throws -> Data
+    let updateMetadata: (@Sendable (String, String, String, String) async throws -> Void)?
+
+    init(
+        metadata: @escaping @Sendable (String) async throws -> ArchiveMetadata,
+        archiveFiles: @escaping @Sendable (String, Bool) async throws -> ArchiveFilesResponse,
+        absoluteURL: @escaping @Sendable (String) throws -> URL,
+        bytes: @escaping @Sendable (URL) async throws -> Data,
+        updateMetadata: (@Sendable (String, String, String, String) async throws -> Void)? = nil
+    ) {
+        self.metadata = metadata
+        self.archiveFiles = archiveFiles
+        self.absoluteURL = absoluteURL
+        self.bytes = bytes
+        self.updateMetadata = updateMetadata
+    }
 }
 
 actor ArchiveLoader {
@@ -189,9 +204,15 @@ actor ArchiveLoader {
         tags: String,
         summary: String
     ) async throws -> ArchiveMetadata {
-        let client = try makeClient(profile: profile)
-        try await limiter.withPermit {
-            try await client.updateArchiveMetadata(arcid: arcid, title: title, tags: tags, summary: summary)
+        if let updateOverride = fetchOverrides?.updateMetadata {
+            try await limiter.withPermit {
+                try await updateOverride(arcid, title, tags, summary)
+            }
+        } else {
+            let client = try makeClient(profile: profile)
+            try await limiter.withPermit {
+                try await client.updateArchiveMetadata(arcid: arcid, title: title, tags: tags, summary: summary)
+            }
         }
 
         // Refresh caches for this archive.

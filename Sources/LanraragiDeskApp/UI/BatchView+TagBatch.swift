@@ -94,11 +94,19 @@ extension BatchView {
                 persistTagCheckpointIndexAndUI(nextIndex: index, done: done, total: arcids.count)
 
                 do {
-                    let meta = try await appModel.archives.metadata(profile: profile, arcid: arcid)
-                    if await MainActor.run(body: { batchCancelRequested }) { break }
-                    let oldTags = meta.tags ?? ""
-                    let newTags = applyTagEdits(old: oldTags, add: add, remove: remove)
-                    if normalizeTags(oldTags) == normalizeTags(newTags) {
+                    let outcome = try await TagBatchArchiveUpdater.apply(
+                        profile: profile,
+                        arcid: arcid,
+                        add: add,
+                        remove: remove,
+                        archives: appModel.archives,
+                        isCancelled: { await MainActor.run { batchCancelRequested } }
+                    )
+                    if case .cancelled = outcome { break }
+                    switch outcome {
+                    case .cancelled:
+                        break
+                    case .unchanged:
                         await MainActor.run {
                             appendBatchLiveEvent("No changes for \(displayName(for: arcid))")
                         }
@@ -108,26 +116,19 @@ extension BatchView {
                         }
                         persistTagCheckpointIndexAndUI(nextIndex: index, done: done, total: arcids.count)
                         continue
-                    }
-
-                    _ = try await appModel.archives.updateMetadata(
-                        profile: profile,
-                        arcid: arcid,
-                        title: meta.title ?? "",
-                        tags: newTags,
-                        summary: meta.summary ?? ""
-                    )
-                    await MainActor.run {
-                        appendBatchLiveEvent(metadataChangeLiveMessage(
-                            prefix: "Saved",
-                            arcid: arcid,
-                            beforeTitle: meta.title ?? "",
-                            beforeTags: oldTags,
-                            beforeSummary: meta.summary ?? "",
-                            afterTitle: meta.title ?? "",
-                            afterTags: newTags,
-                            afterSummary: meta.summary ?? ""
-                        ))
+                    case .updated(let meta, let newTags):
+                        await MainActor.run {
+                            appendBatchLiveEvent(metadataChangeLiveMessage(
+                                prefix: "Saved",
+                                arcid: arcid,
+                                beforeTitle: meta.title ?? "",
+                                beforeTags: meta.tags ?? "",
+                                beforeSummary: meta.summary ?? "",
+                                afterTitle: meta.title ?? "",
+                                afterTags: newTags,
+                                afterSummary: meta.summary ?? ""
+                            ))
+                        }
                     }
                 } catch {
                     let msg = "\(arcid): \(ErrorPresenter.short(error))"
@@ -354,27 +355,11 @@ extension BatchView {
     }
 
     func normalizeTags(_ s: String) -> String {
-        parseTags(s).map { $0.lowercased() }.sorted().joined(separator: ",")
+        TagBatchArchiveUpdater.normalizeTags(s)
     }
 
     func applyTagEdits(old: String, add: [String], remove: [String]) -> String {
-        var items = parseTags(old)
-        var setLower = Set(items.map { $0.lowercased() })
-
-        let removeLower = Set(remove.map { $0.lowercased() })
-        if !removeLower.isEmpty {
-            items.removeAll { removeLower.contains($0.lowercased()) }
-            setLower = Set(items.map { $0.lowercased() })
-        }
-
-        for a in add {
-            let key = a.lowercased()
-            if setLower.insert(key).inserted {
-                items.append(a)
-            }
-        }
-
-        return items.joined(separator: ", ")
+        TagBatchArchiveUpdater.applyTagEdits(old: old, add: add, remove: remove)
     }
     func trimmedCheckpointEvents(_ events: [String]) -> [String] {
         Array(events.prefix(200))
@@ -457,5 +442,62 @@ extension BatchView {
             return "Recoverable"
         }()
         return "\(state) tag batch found (\(checkpoint.arcids.count) archives)."
+    }
+}
+
+enum TagBatchArchiveUpdater {
+    enum Outcome: Equatable, Sendable {
+        case cancelled
+        case unchanged
+        case updated(before: ArchiveMetadata, afterTags: String)
+    }
+
+    static func apply(
+        profile: Profile,
+        arcid: String,
+        add: [String],
+        remove: [String],
+        archives: ArchiveLoader,
+        isCancelled: @Sendable () async -> Bool = { false }
+    ) async throws -> Outcome {
+        let meta = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
+        if await isCancelled() { return .cancelled }
+        let oldTags = meta.tags ?? ""
+        let newTags = applyTagEdits(old: oldTags, add: add, remove: remove)
+        if normalizeTags(oldTags) == normalizeTags(newTags) {
+            return .unchanged
+        }
+        _ = try await archives.updateMetadata(
+            profile: profile,
+            arcid: arcid,
+            title: meta.title ?? "",
+            tags: newTags,
+            summary: meta.summary ?? ""
+        )
+        return .updated(before: meta, afterTags: newTags)
+    }
+
+    static func normalizeTags(_ s: String) -> String {
+        TagParsing.tokens(s).map { $0.lowercased() }.sorted().joined(separator: ",")
+    }
+
+    static func applyTagEdits(old: String, add: [String], remove: [String]) -> String {
+        var items = TagParsing.tokens(old)
+        var setLower = Set(items.map { $0.lowercased() })
+
+        let removeLower = Set(remove.map { $0.lowercased() })
+        if !removeLower.isEmpty {
+            items.removeAll { removeLower.contains($0.lowercased()) }
+            setLower = Set(items.map { $0.lowercased() })
+        }
+
+        for a in add {
+            let key = a.lowercased()
+            if setLower.insert(key).inserted {
+                items.append(a)
+            }
+        }
+
+        return items.joined(separator: ", ")
     }
 }
