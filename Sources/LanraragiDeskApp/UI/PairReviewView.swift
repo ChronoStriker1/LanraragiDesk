@@ -1111,20 +1111,13 @@ private enum TagCompareGrouper {
     }
 
     private static func formatUnixTimeIfApplicable(key: String, value: String) -> String? {
-        // LANraragi often uses unix timestamps in tags like `date_added:1712345678` or `upload_time:...`.
         let keys = Set(["date_added", "upload_time", "last_read", "lastreadtime"])
-        guard keys.contains(key) else { return nil }
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let raw = Double(trimmed) else { return nil }
-        let seconds: TimeInterval
-        // Heuristic: treat >= 1e12 as milliseconds.
-        if raw >= 1_000_000_000_000 {
-            seconds = raw / 1000.0
-        } else {
-            seconds = raw
-        }
-        guard seconds > 0 else { return nil }
-        return timeFormatter.string(from: Date(timeIntervalSince1970: seconds))
+        guard keys.contains(key),
+              let parsed = TagParsing.parseDateTagValue(value),
+              !parsed.isDateOnly,
+              parsed.date.timeIntervalSince1970 > 0
+        else { return nil }
+        return timeFormatter.string(from: parsed.date)
     }
 }
 
