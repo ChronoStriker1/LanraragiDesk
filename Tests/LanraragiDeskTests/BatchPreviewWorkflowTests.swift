@@ -190,7 +190,7 @@ final class BatchPreviewWorkflowTests: XCTestCase {
     }
 
     @MainActor
-    func testPluginBatchPreviewOmitsAddAndRemoveTagFields() {
+    func testPluginBatchPreviewMergesPluginPatchIntoExistingMetadata() {
         let view = BatchView()
         let patch = PluginMetadataPatch(title: "New Title", tags: "artist:New", summary: nil)
 
@@ -198,9 +198,6 @@ final class BatchPreviewWorkflowTests: XCTestCase {
             originalTitle: "Old Title",
             originalTags: "language:English",
             originalSummary: "Old Summary",
-            addTags: ["foo"],
-            removeTags: ["language:English"],
-            includeTagEdits: false,
             pluginPatch: patch,
             mode: .mergeWithExisting
         )

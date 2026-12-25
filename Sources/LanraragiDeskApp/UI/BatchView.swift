@@ -456,14 +456,11 @@ struct BatchView: View {
         originalTitle: String,
         originalTags: String,
         originalSummary: String,
-        addTags: [String],
-        removeTags: [String],
-        includeTagEdits: Bool,
         pluginPatch: PluginMetadataPatch?,
         mode: PluginApplyMode
     ) -> (title: String, tags: String, summary: String) {
         var title = originalTitle
-        var tags = includeTagEdits ? applyTagEdits(old: originalTags, add: addTags, remove: removeTags) : originalTags
+        var tags = originalTags
         var summary = originalSummary
         if let pluginPatch {
             let applied = applyPluginPatch(
@@ -514,14 +511,10 @@ struct BatchView: View {
             return .alreadyRunning
         }
 
-        let includeTagEdits = false
-        let add: [String] = []
-        let remove: [String] = []
         let pluginID = selectedPluginID
         let pluginArgument = pluginArgText
         let applyMode = pluginApplyMode
         let delaySeconds = PluginBatchDelayPresentation.seconds(from: pluginDelayText)
-        let hasTagOps = !add.isEmpty || !remove.isEmpty
         let hasPluginOp = pluginID != nil
 
         previewRunning = true
@@ -583,9 +576,6 @@ struct BatchView: View {
                         originalTitle: originalTitle,
                         originalTags: originalTags,
                         originalSummary: originalSummary,
-                        addTags: add,
-                        removeTags: remove,
-                        includeTagEdits: includeTagEdits,
                         pluginPatch: resolvedPluginPatch,
                         mode: applyMode
                     )
@@ -677,12 +667,10 @@ struct BatchView: View {
                     return
                 }
 
-                if !hasTagOps && !hasPluginOp {
-                    previewStatus = "Preview generated\(suffix), but no operations are currently configured."
-                } else if hasPluginOp {
+                if hasPluginOp {
                     previewStatus = "Preview generated for \(rows.count) archives\(suffix). Plugin delay between runs: \(PluginBatchDelayPresentation.display(delaySeconds))s."
                 } else {
-                    previewStatus = "Preview generated for \(rows.count) archives\(suffix)."
+                    previewStatus = "Preview generated\(suffix), but no operations are currently configured."
                 }
                 if executePlugin {
                     appendPluginLiveEvent("Preview completed for \(rows.count) archives\(suffix)")
