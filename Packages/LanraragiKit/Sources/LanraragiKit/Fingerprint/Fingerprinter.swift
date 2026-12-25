@@ -70,7 +70,7 @@ public enum Fingerprinter {
         let height = cg.height
         let bytesPerRow = width * 4
 
-        guard let data = malloc(height * bytesPerRow) else {
+        guard let data = calloc(height, bytesPerRow) else {
             throw FingerprintError.decodeFailed
         }
 

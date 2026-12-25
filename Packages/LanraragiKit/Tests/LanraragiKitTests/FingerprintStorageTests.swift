@@ -1,9 +1,58 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import SQLite3
+import UniformTypeIdentifiers
 import XCTest
 @testable import LanraragiKit
 
 final class FingerprintStorageTests: XCTestCase {
+    func testTransparentImageHashesDeterministicallyWithZeroedBuffer() throws {
+        let width = 64
+        let height = 64
+        let transparentPNG = try makeTransparentPNG(width: width, height: height)
+
+        let byteCount = width * height * 4
+        var dirtyBlocks: [UnsafeMutableRawPointer] = []
+        for _ in 0..<32 {
+            let ptr = try XCTUnwrap(malloc(byteCount))
+            let bytes = ptr.bindMemory(to: UInt8.self, capacity: byteCount)
+            for i in 0..<byteCount {
+                bytes[i] = ((i / 4) % 2 == 0) ? 0xFF : 0x00
+            }
+            dirtyBlocks.append(ptr)
+        }
+        for ptr in dirtyBlocks {
+            free(ptr)
+        }
+
+        let result = try Fingerprinter.compute(from: transparentPNG)
+        for (_, _, hash) in result.records {
+            XCTAssertEqual(hash, 0)
+        }
+    }
+
+    private func makeTransparentPNG(width: Int, height: Int) throws -> Data {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ))
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        let cgImage = try XCTUnwrap(ctx.makeImage())
+        let out = NSMutableData()
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return out as Data
+    }
+
     func testFingerprinterOmitsCenter75Records() throws {
         let onePixelPNG = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
 
