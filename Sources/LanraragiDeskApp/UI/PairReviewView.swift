@@ -702,11 +702,6 @@ private struct PairCompareView: View {
                 page: page,
                 archives: archives
             )
-            if arcid == pair.arcidA {
-                metaA = try? await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
-            } else if arcid == pair.arcidB {
-                metaB = try? await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
-            }
             reportError(nil)
             pageCoverStatusText = "\(arcid): cover updated to page \(page)."
         } catch {
