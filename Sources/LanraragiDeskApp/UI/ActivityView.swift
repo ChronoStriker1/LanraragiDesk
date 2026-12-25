@@ -33,7 +33,6 @@ struct ActivityView: View {
 
     private struct RenderedEvent {
         let title: String
-        let subtitle: String?
         let lines: [String]
     }
 
@@ -143,12 +142,6 @@ struct ActivityView: View {
                                             Text(Self.formatter.string(from: e.date))
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
-                                        }
-                                        if let subtitle = rendered.subtitle, !subtitle.isEmpty {
-                                            Text(subtitle)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .textSelection(.enabled)
                                         }
                                         if !rendered.lines.isEmpty {
                                             VStack(alignment: .leading, spacing: 2) {
@@ -282,7 +275,7 @@ struct ActivityView: View {
     private func renderEvent(_ event: ActivityEvent) -> RenderedEvent {
         let rawDetail = (event.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if rawDetail.isEmpty {
-            return .init(title: event.title, subtitle: nil, lines: [])
+            return .init(title: event.title, lines: [])
         }
 
         switch event.title {
@@ -298,7 +291,7 @@ struct ActivityView: View {
                 if parts.count >= 3 {
                     lines.append("Status: \(parts[2])")
                 }
-                return .init(title: event.title, subtitle: nil, lines: lines)
+                return .init(title: event.title, lines: lines)
             }
 
         case "Plugin batch queued", "Plugin batch preview generated":
@@ -306,7 +299,6 @@ struct ActivityView: View {
             if parts.count == 2 {
                 return .init(
                     title: event.title,
-                    subtitle: nil,
                     lines: [
                         "Plugin: \(parts[0].trimmingCharacters(in: .whitespacesAndNewlines))",
                         "Target: \(parts[1].trimmingCharacters(in: .whitespacesAndNewlines))"
@@ -331,7 +323,7 @@ struct ActivityView: View {
                     out.append(cleanErrorText(lines.dropFirst().joined(separator: " ")))
                 }
                 if !out.isEmpty {
-                    return .init(title: event.title, subtitle: nil, lines: out)
+                    return .init(title: event.title, lines: out)
                 }
             }
         default:
@@ -340,7 +332,6 @@ struct ActivityView: View {
 
         return .init(
             title: event.title,
-            subtitle: nil,
             lines: rawDetail
                 .split(separator: "\n", omittingEmptySubsequences: true)
                 .map { cleanErrorText(String($0).trimmingCharacters(in: .whitespacesAndNewlines)) }

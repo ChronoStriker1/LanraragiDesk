@@ -31,28 +31,25 @@ extension BatchView {
             pluginApplyMode: pluginApplyMode
         )
 
-        switch BatchPreviewWorkflow.startAction(previewEnabled: previewBeforeQueue) {
-        case .previewThenQueue:
+        if previewBeforeQueue {
             let startResult = generatePreview(
                 executePlugin: true,
-                purpose: .previewThenQueue,
                 pendingBatch: launch
             )
-            pluginRunStatus = startResult.pluginBatchStatus(archiveCount: arcids.count)
+            runState.pluginRunStatus = startResult.pluginBatchStatus(archiveCount: arcids.count)
             if startResult == .started {
                 appendPluginLiveEvent("Preview started for \(pluginID) on \(arcids.count) archives")
             }
             return
-        case .queueImmediately:
-            queuePluginBatch(launch)
         }
+        queuePluginBatch(launch)
     }
 
     func queuePluginBatch(_ launch: PluginBatchLaunch) {
         let decision = PluginBatchLaunchDecision.evaluate(
             launch: launch,
-            running: running,
-            pluginRunning: pluginRunning,
+            running: runState.running,
+            pluginRunning: runState.pluginRunning,
             selectedProfile: appModel.selectedProfile,
             selectedPluginID: selectedPluginID,
             selectedArcids: selectedArcidsSorted,
@@ -62,10 +59,10 @@ extension BatchView {
         )
         switch decision {
         case .busy:
-            pluginRunStatus = "Another batch is already running. Batch was not queued."
+            runState.pluginRunStatus = "Another batch is already running. Batch was not queued."
             return
         case .settingsChanged:
-            pluginRunStatus = "Preview settings changed. Batch was not queued."
+            runState.pluginRunStatus = "Preview settings changed. Batch was not queued."
             return
         case .allowed:
             break
@@ -88,8 +85,7 @@ extension BatchView {
             indeterminateCount: 0,
             lastRunStatus: "Running plugin on \(launch.arcids.count) archives…",
             lastCurrentArchive: nil,
-            lastLiveEvents: [],
-            lastUpdatedAt: Date()
+            lastLiveEvents: []
         )
         savePluginBatchCheckpoint(checkpoint)
         refreshResumablePluginBatch()
@@ -117,20 +113,20 @@ extension BatchView {
         initialFail: Int = 0,
         initialIndeterminate: Int = 0
     ) {
-        let delaySeconds = sanitizedDelaySeconds(from: delayText)
+        let delaySeconds = PluginBatchDelayPresentation.seconds(from: delayText)
 
-        pluginRunning = true
-        pluginCancelRequested = false
-        pluginPauseRequested = false
-        pluginPaused = false
-        pluginCurrentArchive = nil
+        runState.pluginRunning = true
+        runState.pluginCancelRequested = false
+        runState.pluginPauseRequested = false
+        runState.pluginPaused = false
+        runState.pluginCurrentArchive = nil
         if !resumed {
-            pluginLiveEvents = []
+            runState.pluginLiveEvents = []
         }
         if resumed {
             let startHuman = min(max(startIndex + 1, 1), max(arcids.count, 1))
-            let activeDelay = delayDisplay(delaySeconds)
-            pluginRunStatus = "Resumed \(pluginID) at archive \(startHuman)/\(arcids.count) • Active delay \(activeDelay)s."
+            let activeDelay = PluginBatchDelayPresentation.display(delaySeconds)
+            runState.pluginRunStatus = "Resumed \(pluginID) at archive \(startHuman)/\(arcids.count) • Active delay \(activeDelay)s."
             appendPluginLiveEvent("Resumed \(pluginID) at \(startHuman)/\(arcids.count) with \(activeDelay)s delay")
             appModel.activity.add(.init(
                 kind: .action,
@@ -138,23 +134,21 @@ extension BatchView {
                 detail: "\(pluginID) at \(startHuman)/\(arcids.count) • \(activeDelay)s delay"
             ))
         } else {
-            pluginRunStatus = "Running plugin on \(arcids.count) archives…"
+            runState.pluginRunStatus = "Running plugin on \(arcids.count) archives…"
             appModel.activity.add(.init(kind: .action, title: "Plugin batch queued", detail: "\(pluginID) on \(arcids.count) archives"))
             appendPluginLiveEvent("Started \(pluginID) on \(arcids.count) archives")
         }
 
-        pluginTask?.cancel()
-        pluginTask = Task {
+        runState.pluginTask?.cancel()
+        runState.pluginTask = Task {
             var ok = initialOK
             var fail = initialFail
             var indeterminate = initialIndeterminate
             for index in startIndex..<arcids.count {
                 let arcid = arcids[index]
-                if await MainActor.run(body: { pluginCancelRequested || pluginPauseRequested }) { break }
-                await MainActor.run {
-                    pluginCurrentArchive = displayName(for: arcid)
-                    appendPluginLiveEvent("Processing \(displayName(for: arcid))")
-                }
+                if runState.pluginCancelRequested || runState.pluginPauseRequested { break }
+                runState.pluginCurrentArchive = displayName(for: arcid)
+                appendPluginLiveEvent("Processing \(displayName(for: arcid))")
 
                 persistPluginCheckpointIndexAndUI(
                     pluginID: pluginID,
@@ -177,12 +171,10 @@ extension BatchView {
                         ? "\(pluginID) • \(arcid) • job \(job.job)"
                         : "\(pluginID) • \(arcid) • executed (no job id returned)"
                     appModel.activity.add(.init(kind: .action, title: "Plugin job queued", detail: detail))
-                    await MainActor.run {
-                        if job.job > 0 {
-                            appendPluginLiveEvent("Queued job \(job.job) for \(displayName(for: arcid))")
-                        } else {
-                            appendPluginLiveEvent("Ran without job id for \(displayName(for: arcid))")
-                        }
+                    if job.job > 0 {
+                        appendPluginLiveEvent("Queued job \(job.job) for \(displayName(for: arcid))")
+                    } else {
+                        appendPluginLiveEvent("Ran without job id for \(displayName(for: arcid))")
                     }
 
                     if job.job > 0 {
@@ -196,10 +188,8 @@ extension BatchView {
                                 title: "Plugin job failed",
                                 detail: ["\(pluginID) • \(arcid) • job \(job.job)", message].compactMap { $0 }.joined(separator: "\n")
                             ))
-                            await MainActor.run {
-                                let suffix = message.map { ": \($0)" } ?? ""
-                                appendPluginLiveEvent("Job \(job.job) failed for \(displayName(for: arcid))\(suffix)")
-                            }
+                            let suffix = message.map { ": \($0)" } ?? ""
+                            appendPluginLiveEvent("Job \(job.job) failed for \(displayName(for: arcid))\(suffix)")
                         case .finished:
                             let metadataResult = completion.metadataResult ?? .missing
                             switch metadataResult {
@@ -224,19 +214,17 @@ extension BatchView {
                                         detail: "\(pluginID) • \(arcid) • job \(job.job)"
                                     ))
                                 }
-                                await MainActor.run {
-                                    appendPluginLiveEvent(metadataChangeLiveMessage(
-                                        prefix: applied.changed ? "Saved" : "Unchanged",
-                                        arcid: arcid,
-                                        beforeTitle: applied.before.title ?? "",
-                                        beforeTags: applied.before.tags ?? "",
-                                        beforeSummary: applied.before.summary ?? "",
-                                        afterTitle: applied.after.title ?? "",
-                                        afterTags: applied.after.tags ?? "",
-                                        afterSummary: applied.after.summary ?? ""
-                                    ))
-                                    appendPluginLiveEvent("Finished \(displayName(for: arcid))")
-                                }
+                                appendPluginLiveEvent(metadataChangeLiveMessage(
+                                    prefix: applied.changed ? "Saved" : "Unchanged",
+                                    arcid: arcid,
+                                    beforeTitle: applied.before.title ?? "",
+                                    beforeTags: applied.before.tags ?? "",
+                                    beforeSummary: applied.before.summary ?? "",
+                                    afterTitle: applied.after.title ?? "",
+                                    afterTags: applied.after.tags ?? "",
+                                    afterSummary: applied.after.summary ?? ""
+                                ))
+                                appendPluginLiveEvent("Finished \(displayName(for: arcid))")
                             case .noChanges:
                                 ok += 1
                                 appModel.activity.add(.init(
@@ -244,9 +232,7 @@ extension BatchView {
                                     title: "Plugin completed with no metadata changes",
                                     detail: "\(pluginID) • \(arcid) • job \(job.job)"
                                 ))
-                                await MainActor.run {
-                                    appendPluginLiveEvent("Finished \(displayName(for: arcid)) with no metadata changes")
-                                }
+                                appendPluginLiveEvent("Finished \(displayName(for: arcid)) with no metadata changes")
                             case .nonMetadata(let type):
                                 ok += 1
                                 let suffix = type.map { " (\($0))" } ?? ""
@@ -255,9 +241,7 @@ extension BatchView {
                                     title: "Non-metadata plugin completed",
                                     detail: "\(pluginID) • \(arcid) • job \(job.job)\(suffix)"
                                 ))
-                                await MainActor.run {
-                                    appendPluginLiveEvent("Finished \(displayName(for: arcid))\(suffix); no metadata output")
-                                }
+                                appendPluginLiveEvent("Finished \(displayName(for: arcid))\(suffix); no metadata output")
                             case .failed(let message):
                                 fail += 1
                                 appModel.activity.add(.init(
@@ -265,10 +249,8 @@ extension BatchView {
                                     title: "Plugin job failed",
                                     detail: ["\(pluginID) • \(arcid) • job \(job.job)", message].compactMap { $0 }.joined(separator: "\n")
                                 ))
-                                await MainActor.run {
-                                    let suffix = message.map { ": \($0)" } ?? ""
-                                    appendPluginLiveEvent("Job \(job.job) failed for \(displayName(for: arcid))\(suffix)")
-                                }
+                                let suffix = message.map { ": \($0)" } ?? ""
+                                appendPluginLiveEvent("Job \(job.job) failed for \(displayName(for: arcid))\(suffix)")
                             case .missing:
                                 indeterminate += 1
                                 let reason = "result unavailable"
@@ -285,10 +267,8 @@ extension BatchView {
                                     title: "Plugin job result indeterminate",
                                     detail: "\(pluginID) • \(arcid) • job \(job.job) • \(reason) • server metadata refresh attempted"
                                 ))
-                                await MainActor.run {
-                                    let refreshResult = serverChanged ? "server metadata changed" : "server metadata refresh attempted"
-                                    appendPluginLiveEvent("Job \(job.job) \(reason) for \(displayName(for: arcid)); \(refreshResult)")
-                                }
+                                let refreshResult = serverChanged ? "server metadata changed" : "server metadata refresh attempted"
+                                appendPluginLiveEvent("Job \(job.job) \(reason) for \(displayName(for: arcid)); \(refreshResult)")
                             case .malformed:
                                 indeterminate += 1
                                 let reason = "malformed metadata result"
@@ -297,9 +277,7 @@ extension BatchView {
                                     title: "Plugin job result indeterminate",
                                     detail: "\(pluginID) • \(arcid) • job \(job.job) • \(reason)"
                                 ))
-                                await MainActor.run {
-                                    appendPluginLiveEvent("Job \(job.job) \(reason) for \(displayName(for: arcid)); metadata not applied")
-                                }
+                                appendPluginLiveEvent("Job \(job.job) \(reason) for \(displayName(for: arcid)); metadata not applied")
                             }
                         case .queued, .running, .unknown:
                             indeterminate += 1
@@ -313,9 +291,7 @@ extension BatchView {
                                 title: "Plugin job outcome indeterminate",
                                 detail: "\(pluginID) • \(arcid) • job \(job.job) • \(completion.state.rawValue)"
                             ))
-                            await MainActor.run {
-                                appendPluginLiveEvent("Job \(job.job) outcome unknown for \(displayName(for: arcid)); not counted as success")
-                            }
+                            appendPluginLiveEvent("Job \(job.job) outcome unknown for \(displayName(for: arcid)); not counted as success")
                         }
                     } else {
                         let changed = await refreshMetadataAfterPluginBatch(profile: profile, arcid: arcid, previousSignature: preSignature)
@@ -329,35 +305,27 @@ extension BatchView {
                         if let before = prePluginMeta {
                             let latest = try? await appModel.archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
                             if let latest {
-                                await MainActor.run {
-                                    appendPluginLiveEvent(metadataChangeLiveMessage(
-                                        prefix: "Saved",
-                                        arcid: arcid,
-                                        beforeTitle: before.title ?? "",
-                                        beforeTags: before.tags ?? "",
-                                        beforeSummary: before.summary ?? "",
-                                        afterTitle: latest.title ?? "",
-                                        afterTags: latest.tags ?? "",
-                                        afterSummary: latest.summary ?? ""
-                                    ))
-                                }
+                                appendPluginLiveEvent(metadataChangeLiveMessage(
+                                    prefix: "Saved",
+                                    arcid: arcid,
+                                    beforeTitle: before.title ?? "",
+                                    beforeTags: before.tags ?? "",
+                                    beforeSummary: before.summary ?? "",
+                                    afterTitle: latest.title ?? "",
+                                    afterTags: latest.tags ?? "",
+                                    afterSummary: latest.summary ?? ""
+                                ))
                             }
                         }
                         ok += 1
-                        await MainActor.run {
-                            appendPluginLiveEvent("Finished \(displayName(for: arcid))")
-                        }
+                        appendPluginLiveEvent("Finished \(displayName(for: arcid))")
                     }
                 } catch {
                     fail += 1
                     appModel.activity.add(.init(kind: .error, title: "Plugin batch item failed", detail: "\(pluginID) • \(arcid)\n\(error)"))
-                    await MainActor.run {
-                        appendPluginLiveEvent("Failed \(displayName(for: arcid)): \(ErrorPresenter.short(error))")
-                    }
+                    appendPluginLiveEvent("Failed \(displayName(for: arcid)): \(ErrorPresenter.short(error))")
                 }
-                await MainActor.run {
-                    pluginRunStatus = "Processed \(index + 1)/\(arcids.count) • Success \(ok) • Failed \(fail) • Indeterminate \(indeterminate)…"
-                }
+                runState.pluginRunStatus = "Processed \(index + 1)/\(arcids.count) • Success \(ok) • Failed \(fail) • Indeterminate \(indeterminate)…"
                 persistPluginCheckpointIndexAndUI(
                     pluginID: pluginID,
                     nextIndex: index + 1,
@@ -367,7 +335,7 @@ extension BatchView {
                     total: arcids.count
                 )
 
-                if await MainActor.run(body: { pluginPauseRequested }) {
+                if runState.pluginPauseRequested {
                     if let existing = loadPluginBatchCheckpoint() {
                         var updated = existing
                         // The current archive completed before the pause took effect.
@@ -378,10 +346,9 @@ extension BatchView {
                         updated.okCount = ok
                         updated.failCount = fail
                         updated.indeterminateCount = indeterminate
-                        updated.lastRunStatus = pluginRunStatus
-                        updated.lastCurrentArchive = pluginCurrentArchive
-                        updated.lastLiveEvents = trimmedCheckpointEvents(pluginLiveEvents)
-                        updated.lastUpdatedAt = Date()
+                        updated.lastRunStatus = runState.pluginRunStatus
+                        updated.lastCurrentArchive = runState.pluginCurrentArchive
+                        updated.lastLiveEvents = trimmedCheckpointEvents(runState.pluginLiveEvents)
                         savePluginBatchCheckpoint(updated)
                     }
                     break
@@ -401,24 +368,22 @@ extension BatchView {
                 }
             }
 
-            let cancelledByRequest = await MainActor.run { pluginCancelRequested }
-            let pausedByRequest = await MainActor.run { pluginPauseRequested }
+            let cancelledByRequest = runState.pluginCancelRequested
+            let pausedByRequest = runState.pluginPauseRequested
 
-            await MainActor.run {
-                pluginRunning = false
-                pluginCurrentArchive = nil
-                if pausedByRequest {
-                    pluginRunStatus = "Paused. Success \(ok), failed \(fail), indeterminate \(indeterminate)."
-                    pluginPaused = true
-                } else if cancelledByRequest {
-                    pluginRunStatus = "Cancelled. Success \(ok), failed \(fail), indeterminate \(indeterminate)."
-                } else {
-                    pluginRunStatus = "Done. Success \(ok), failed \(fail), indeterminate \(indeterminate)."
-                }
-                pluginCancelRequested = false
-                pluginPauseRequested = false
-                pluginTask = nil
+            runState.pluginRunning = false
+            runState.pluginCurrentArchive = nil
+            if pausedByRequest {
+                runState.pluginRunStatus = "Paused. Success \(ok), failed \(fail), indeterminate \(indeterminate)."
+                runState.pluginPaused = true
+            } else if cancelledByRequest {
+                runState.pluginRunStatus = "Cancelled. Success \(ok), failed \(fail), indeterminate \(indeterminate)."
+            } else {
+                runState.pluginRunStatus = "Done. Success \(ok), failed \(fail), indeterminate \(indeterminate)."
             }
+            runState.pluginCancelRequested = false
+            runState.pluginPauseRequested = false
+            runState.pluginTask = nil
 
             if pausedByRequest {
                 appModel.activity.add(.init(kind: .warning, title: "Plugin batch paused", detail: "\(pluginID)"))
@@ -431,9 +396,7 @@ extension BatchView {
                     fail: fail,
                     indeterminate: indeterminate
                 )
-                await MainActor.run {
-                    refreshResumablePluginBatch()
-                }
+                refreshResumablePluginBatch()
             } else if cancelledByRequest {
                 persistPluginCheckpointUI(
                     pluginID: pluginID,
@@ -445,9 +408,7 @@ extension BatchView {
                     indeterminate: indeterminate
                 )
                 clearPluginBatchCheckpoint()
-                await MainActor.run {
-                    refreshResumablePluginBatch()
-                }
+                refreshResumablePluginBatch()
                 appModel.activity.add(.init(kind: .warning, title: "Plugin batch cancelled", detail: "\(pluginID)"))
             } else {
                 persistPluginCheckpointUI(
@@ -460,17 +421,15 @@ extension BatchView {
                     indeterminate: indeterminate
                 )
                 clearPluginBatchCheckpoint()
-                await MainActor.run {
-                    refreshResumablePluginBatch()
-                }
+                refreshResumablePluginBatch()
             }
         }
     }
 
     func requestPluginCancel() {
-        guard pluginRunning, !pluginCancelRequested else { return }
-        pluginCancelRequested = true
-        pluginRunStatus = "Stopping after current archive operation finishes…"
+        guard runState.pluginRunning, !runState.pluginCancelRequested else { return }
+        runState.pluginCancelRequested = true
+        runState.pluginRunStatus = "Stopping after current archive operation finishes…"
         persistPluginCheckpointUI(
             pluginID: selectedPluginID ?? "",
             inProgress: true,
@@ -484,9 +443,9 @@ extension BatchView {
     }
 
     func requestPluginPause() {
-        guard pluginRunning, !pluginPauseRequested else { return }
-        pluginPauseRequested = true
-        pluginRunStatus = "Pausing after current archive finishes…"
+        guard runState.pluginRunning, !runState.pluginPauseRequested else { return }
+        runState.pluginPauseRequested = true
+        runState.pluginRunStatus = "Pausing after current archive finishes…"
         persistPluginCheckpointUI(
             pluginID: selectedPluginID ?? "",
             inProgress: true,
@@ -549,21 +508,21 @@ extension BatchView {
     func refreshResumablePluginBatch() {
         guard let profile = appModel.selectedProfile else {
             resumablePluginBatch = nil
-            pluginPaused = false
+            runState.pluginPaused = false
             return
         }
         guard let checkpoint = loadPluginBatchCheckpoint() else {
             resumablePluginBatch = nil
-            pluginPaused = false
+            runState.pluginPaused = false
             return
         }
         if checkpoint.profileID == profile.id || checkpoint.profileBaseURL == profile.baseURL.absoluteString {
             resumablePluginBatch = checkpoint
-            pluginPaused = checkpoint.paused ?? false
+            runState.pluginPaused = checkpoint.paused ?? false
             restorePluginUIFromCheckpointIfNeeded(checkpoint)
         } else {
             resumablePluginBatch = nil
-            pluginPaused = false
+            runState.pluginPaused = false
         }
     }
     func persistPluginCheckpointIndexAndUI(
@@ -583,10 +542,9 @@ extension BatchView {
         updated.okCount = ok
         updated.failCount = fail
         updated.indeterminateCount = indeterminate
-        updated.lastRunStatus = pluginRunStatus
-        updated.lastCurrentArchive = pluginCurrentArchive
-        updated.lastLiveEvents = trimmedCheckpointEvents(pluginLiveEvents)
-        updated.lastUpdatedAt = Date()
+        updated.lastRunStatus = runState.pluginRunStatus
+        updated.lastCurrentArchive = runState.pluginCurrentArchive
+        updated.lastLiveEvents = trimmedCheckpointEvents(runState.pluginLiveEvents)
         savePluginBatchCheckpoint(updated)
     }
 
@@ -607,37 +565,35 @@ extension BatchView {
         if let ok { updated.okCount = ok }
         if let fail { updated.failCount = fail }
         if let indeterminate { updated.indeterminateCount = indeterminate }
-        updated.lastRunStatus = pluginRunStatus
-        updated.lastCurrentArchive = pluginCurrentArchive
-        updated.lastLiveEvents = trimmedCheckpointEvents(pluginLiveEvents)
-        updated.lastUpdatedAt = Date()
+        updated.lastRunStatus = runState.pluginRunStatus
+        updated.lastCurrentArchive = runState.pluginCurrentArchive
+        updated.lastLiveEvents = trimmedCheckpointEvents(runState.pluginLiveEvents)
         savePluginBatchCheckpoint(updated)
     }
     func restorePluginUIFromCheckpointIfNeeded(_ checkpoint: PluginBatchCheckpoint) {
-        guard !running && !pluginRunning else { return }
+        guard !runState.running && !runState.pluginRunning else { return }
         guard !restoredPluginCheckpointUI else { return }
 
         if (checkpoint.inProgress ?? false) && !(checkpoint.paused ?? false) {
             if var updated = loadPluginBatchCheckpoint() {
                 updated.interrupted = true
                 updated.lastRunStatus = updated.lastRunStatus ?? "Interrupted. Resume to continue."
-                updated.lastUpdatedAt = Date()
                 savePluginBatchCheckpoint(updated)
                 resumablePluginBatch = updated
             }
         }
 
-        pluginRunStatus = checkpoint.lastRunStatus ?? pluginRunStatus
-        pluginCurrentArchive = checkpoint.lastCurrentArchive ?? pluginCurrentArchive
-        pluginLiveEvents = checkpoint.lastLiveEvents ?? pluginLiveEvents
+        runState.pluginRunStatus = checkpoint.lastRunStatus ?? runState.pluginRunStatus
+        runState.pluginCurrentArchive = checkpoint.lastCurrentArchive ?? runState.pluginCurrentArchive
+        runState.pluginLiveEvents = checkpoint.lastLiveEvents ?? runState.pluginLiveEvents
         pluginDelayText = checkpoint.pluginDelayText
-        liveEvents = (checkpoint.lastLiveEvents ?? []).map { event in
+        runState.liveEvents = (checkpoint.lastLiveEvents ?? []).map { event in
             guard event.hasPrefix("["), let timestampEnd = event.firstIndex(of: "]") else {
                 return "[PLUGIN] \(event)"
             }
             let message = event[event.index(after: timestampEnd)...].drop(while: { $0.isWhitespace })
             return "\(event[...timestampEnd]) [PLUGIN] \(message)"
-        } + liveEvents
+        } + runState.liveEvents
         restoredPluginCheckpointUI = true
     }
     func pluginCheckpointBannerText(_ checkpoint: PluginBatchCheckpoint) -> String {
@@ -693,7 +649,7 @@ extension BatchView {
     ) async throws -> (before: ArchiveMetadata, after: ArchiveMetadata, changed: Bool) {
         let current = try await appModel.archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
         let currentTitle = (current.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let currentTags = uniqueTagCSV(current.tags ?? "")
+        let currentTags = PluginMetadataSupport.deduplicatedTags(current.tags ?? "")
         let currentSummary = (current.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let applied = applyPluginPatch(
             patch,
@@ -739,8 +695,7 @@ extension BatchView {
         var remainingSeconds = seconds
 
         while remainingSeconds > 0 {
-            let shouldStop = await MainActor.run { pluginCancelRequested || pluginPauseRequested }
-            if shouldStop || Task.isCancelled {
+            if runState.pluginCancelRequested || runState.pluginPauseRequested || Task.isCancelled {
                 return true
             }
 
@@ -749,19 +704,13 @@ extension BatchView {
             try? await Task.sleep(nanoseconds: step)
             remainingSeconds = max(0, remainingSeconds - Double(step) / 1_000_000_000)
 
-            let stoppedDuringSlice = await MainActor.run {
-                if pluginCancelRequested || pluginPauseRequested {
-                    return true
-                }
-                pluginRunStatus = "Processed \(done)/\(total) • Success \(ok) • Failed \(fail) • Indeterminate \(indeterminate) • Waiting \(delayDisplay(remainingSeconds))s…"
-                return false
-            }
-            if stoppedDuringSlice || Task.isCancelled {
+            if runState.pluginCancelRequested || runState.pluginPauseRequested || Task.isCancelled {
                 return true
             }
+            runState.pluginRunStatus = "Processed \(done)/\(total) • Success \(ok) • Failed \(fail) • Indeterminate \(indeterminate) • Waiting \(PluginBatchDelayPresentation.display(remainingSeconds))s…"
         }
 
-        return await MainActor.run { pluginCancelRequested || pluginPauseRequested }
+        return runState.pluginCancelRequested || runState.pluginPauseRequested
     }
 
     func applyPluginPatch(

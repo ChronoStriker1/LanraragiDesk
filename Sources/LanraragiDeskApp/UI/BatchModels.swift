@@ -16,13 +16,11 @@ struct TagBatchCheckpoint: Codable {
     var inProgress: Bool?
     var paused: Bool?
     var interrupted: Bool?
-    var doneCount: Int?
     var errorCount: Int?
     var lastProgressText: String?
     var lastCurrentArchive: String?
     var lastErrors: [String]?
     var lastLiveEvents: [String]?
-    var lastUpdatedAt: Date?
 }
 
 struct PluginBatchCheckpoint: Codable {
@@ -43,7 +41,6 @@ struct PluginBatchCheckpoint: Codable {
     var lastRunStatus: String?
     var lastCurrentArchive: String?
     var lastLiveEvents: [String]?
-    var lastUpdatedAt: Date?
 }
 
 struct PluginBatchResumePlan {
@@ -51,8 +48,7 @@ struct PluginBatchResumePlan {
 
     init(
         checkpoint: PluginBatchCheckpoint,
-        editedDelayText: String,
-        resumedAt: Date = Date()
+        editedDelayText: String
     ) {
         var updated = checkpoint
         updated.pluginDelayText = editedDelayText
@@ -62,7 +58,6 @@ struct PluginBatchResumePlan {
         let delaySeconds = PluginBatchDelayPresentation.seconds(from: editedDelayText)
         let delayDisplay = PluginBatchDelayPresentation.display(delaySeconds)
         updated.lastRunStatus = "Resuming • Active delay \(delayDisplay)s."
-        updated.lastUpdatedAt = resumedAt
         self.checkpoint = updated
     }
 }
@@ -103,7 +98,6 @@ final class BatchRunState: ObservableObject {
     @Published var running: Bool = false
     @Published var batchCancelRequested: Bool = false
     @Published var batchPauseRequested: Bool = false
-    @Published var batchPaused: Bool = false
     @Published var progressText: String?
     @Published var errors: [String] = []
     var task: Task<Void, Never>?
@@ -208,16 +202,6 @@ enum BatchPreviewStartResult: Equatable {
 }
 
 struct BatchPreviewWorkflow {
-    enum StartAction: Equatable, Sendable {
-        case previewThenQueue
-        case queueImmediately
-    }
-
-    enum Intent: Equatable, Sendable {
-        case previewOnly
-        case previewThenQueue
-    }
-
     enum Outcome: Equatable, Sendable {
         case succeeded
         case failed
@@ -226,7 +210,6 @@ struct BatchPreviewWorkflow {
 
     enum Completion: Equatable, Sendable {
         case ignored
-        case previewOnly
         case queueBatch
         case failed
         case cancelled
@@ -239,20 +222,15 @@ struct BatchPreviewWorkflow {
 
     struct Run: Equatable, Sendable {
         fileprivate let id: UUID
-        fileprivate let intent: Intent
     }
 
     private(set) var activeRun: Run?
     private(set) var isCancellationRequested = false
 
-    static func startAction(previewEnabled: Bool) -> StartAction {
-        previewEnabled ? .previewThenQueue : .queueImmediately
-    }
-
-    mutating func begin(intent: Intent, id: UUID = UUID()) -> BeginResult {
+    mutating func begin(id: UUID = UUID()) -> BeginResult {
         guard activeRun == nil else { return .alreadyRunning }
 
-        let run = Run(id: id, intent: intent)
+        let run = Run(id: id)
         activeRun = run
         isCancellationRequested = false
         return .started(run)
@@ -282,7 +260,7 @@ struct BatchPreviewWorkflow {
 
         if wasCancelled { return .cancelled }
         if outcome == .failed { return .failed }
-        return run.intent == .previewThenQueue ? .queueBatch : .previewOnly
+        return .queueBatch
     }
 }
 

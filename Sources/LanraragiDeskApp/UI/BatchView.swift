@@ -38,7 +38,7 @@ struct BatchView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Button("Clear Selection") { appModel.selection.clear() }
-                    .disabled(appModel.selection.count == 0 || running || pluginRunning)
+                    .disabled(appModel.selection.count == 0 || runState.running || runState.pluginRunning)
             }
 
             if let profile = appModel.selectedProfile {
@@ -64,7 +64,7 @@ struct BatchView: View {
                                                 .foregroundStyle(.red)
                                         }
                                         .buttonStyle(.borderless)
-                                        .disabled(running || pluginRunning)
+                                        .disabled(runState.running || runState.pluginRunning)
 
                                         Text(displayName(for: arcid))
                                             .font(.caption)
@@ -84,15 +84,9 @@ struct BatchView: View {
             }
             .debugFrameNumber(5)
 
-            if previewBeforeQueue || previewRunning || !previewRows.isEmpty || previewStatus != nil {
+            if previewBeforeQueue {
                 GroupBox("Preview") {
                     VStack(alignment: .leading, spacing: 10) {
-                        if !previewBeforeQueue {
-                            Text("Preview is disabled. Enable \"Preview Before Queue\" in Plugin operations to run a sample preview.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
                         if let previewStatus {
                             Text(previewStatus)
                                 .font(.caption)
@@ -129,7 +123,7 @@ struct BatchView: View {
 
             GroupBox("Tag operations") {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let checkpoint = resumableTagBatch, !running {
+                    if let checkpoint = resumableTagBatch, !runState.running {
                         HStack(spacing: 8) {
                             Text(tagCheckpointBannerText(checkpoint))
                                 .font(.caption)
@@ -138,44 +132,44 @@ struct BatchView: View {
                                 resumeTagBatchFromCheckpoint()
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(running || pluginRunning || previewRunning)
+                            .disabled(runState.running || runState.pluginRunning || previewRunning)
                             Button("Discard") {
                                 clearTagBatchCheckpoint()
                                 refreshResumableTagBatch()
                             }
-                            .disabled(running || pluginRunning)
+                            .disabled(runState.running || runState.pluginRunning)
                             Spacer()
                         }
                     }
 
                     TextField("Add tags (comma separated)", text: $addTagsText)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(running || pluginRunning)
+                        .disabled(runState.running || runState.pluginRunning)
                     TextField("Remove tags (comma separated)", text: $removeTagsText)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(running || pluginRunning)
+                        .disabled(runState.running || runState.pluginRunning)
 
                     HStack {
-                        Button(running ? "Running…" : "Run") {
+                        Button(runState.running ? "Running…" : "Run") {
                             run()
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(running || pluginRunning || previewRunning || appModel.selection.count == 0 || (parseTags(addTagsText).isEmpty && parseTags(removeTagsText).isEmpty))
+                        .disabled(runState.running || runState.pluginRunning || previewRunning || appModel.selection.count == 0 || (TagParsing.tokens(addTagsText).isEmpty && TagParsing.tokens(removeTagsText).isEmpty))
 
-                        Button(batchCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
+                        Button(runState.batchCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
                             requestBatchCancel()
                         }
-                        .disabled(!running || batchCancelRequested)
+                        .disabled(!runState.running || runState.batchCancelRequested)
 
-                        Button(batchPauseRequested ? "Pausing…" : "Pause") {
+                        Button(runState.batchPauseRequested ? "Pausing…" : "Pause") {
                             requestBatchPause()
                         }
-                        .disabled(!running || batchPauseRequested)
+                        .disabled(!runState.running || runState.batchPauseRequested)
 
                         Spacer()
                     }
 
-                    if let progressText {
+                    if let progressText = runState.progressText {
                         Text(progressText)
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -193,23 +187,23 @@ struct BatchView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if let checkpoint = resumablePluginBatch, !pluginRunning {
+                    if let checkpoint = resumablePluginBatch, !runState.pluginRunning {
                         HStack(spacing: 8) {
                             Text(pluginCheckpointBannerText(checkpoint))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            if !pluginPaused {
+                            if !runState.pluginPaused {
                                 Button("Resume Queue") {
                                     resumePluginBatchFromCheckpoint()
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(running || pluginRunning || previewRunning)
+                                .disabled(runState.running || runState.pluginRunning || previewRunning)
                             }
                             Button("Discard") {
                                 clearPluginBatchCheckpoint()
                                 refreshResumablePluginBatch()
                             }
-                            .disabled(running || pluginRunning)
+                            .disabled(runState.running || runState.pluginRunning)
                             Spacer()
                         }
                     }
@@ -222,12 +216,12 @@ struct BatchView: View {
                             }
                         }
                         .pickerStyle(.menu)
-                        .disabled(pluginsVM.plugins.isEmpty || running || pluginRunning)
+                        .disabled(pluginsVM.plugins.isEmpty || runState.running || runState.pluginRunning)
 
                         Button("Refresh Plugins") {
                             Task { await loadPlugins() }
                         }
-                        .disabled(running || pluginRunning)
+                        .disabled(runState.running || runState.pluginRunning)
                     }
 
                     if let plugin = selectedPlugin {
@@ -242,7 +236,7 @@ struct BatchView: View {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 8) {
                                         ForEach(plugin.parameters) { param in
-                                            pluginOptionRow(param)
+                                            pluginOptionRow(param, nameFont: .caption.weight(.semibold))
                                         }
                                     }
                                 }
@@ -257,7 +251,7 @@ struct BatchView: View {
 
                     TextField(selectedPlugin?.oneshotArg ?? "Plugin URL/arg (optional)", text: $pluginArgText)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(running || pluginRunning)
+                        .disabled(runState.running || runState.pluginRunning)
 
                     HStack {
                         Picker("Save mode", selection: $pluginApplyMode) {
@@ -267,12 +261,12 @@ struct BatchView: View {
                         }
                         .pickerStyle(.menu)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .disabled(running || pluginRunning || previewRunning)
+                        .disabled(runState.running || runState.pluginRunning || previewRunning)
 
                         Toggle("Preview Before Queue", isOn: $previewBeforeQueue)
                             .toggleStyle(.checkbox)
                             .font(.caption)
-                            .disabled(running || pluginRunning || previewRunning)
+                            .disabled(runState.running || runState.pluginRunning || previewRunning)
 
                         HStack(spacing: 8) {
                             Text("Delay (sec)")
@@ -281,14 +275,14 @@ struct BatchView: View {
                             TextField("4", text: $pluginDelayText)
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 90)
-                                .disabled(running || pluginRunning)
+                                .disabled(runState.running || runState.pluginRunning)
                             Text("between runs")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
 
-                        let primaryAction = PluginBatchPrimaryAction.select(pluginPaused: pluginPaused)
-                        Button(primaryAction.title(pluginRunning: pluginRunning)) {
+                        let primaryAction = PluginBatchPrimaryAction.select(pluginPaused: runState.pluginPaused)
+                        Button(primaryAction.title(pluginRunning: runState.pluginRunning)) {
                             switch primaryAction {
                             case .queue:
                                 runPluginBatch()
@@ -298,31 +292,31 @@ struct BatchView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(
-                            running || pluginRunning || previewRunning
+                            runState.running || runState.pluginRunning || previewRunning
                                 || (primaryAction == .queue && (selectedPluginID == nil || appModel.selection.count == 0))
                                 || (primaryAction == .resume && resumablePluginBatch == nil)
                         )
 
-                        Button(pluginCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
+                        Button(runState.pluginCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
                             requestPluginCancel()
                         }
-                        .disabled(!pluginRunning || pluginCancelRequested)
+                        .disabled(!runState.pluginRunning || runState.pluginCancelRequested)
 
-                        Button(pluginPauseRequested ? "Pausing…" : "Pause") {
+                        Button(runState.pluginPauseRequested ? "Pausing…" : "Pause") {
                             requestPluginPause()
                         }
-                        .disabled(!pluginRunning || pluginPauseRequested)
+                        .disabled(!runState.pluginRunning || runState.pluginPauseRequested)
 
                         Spacer()
                     }
 
-                    if pluginPaused {
+                    if runState.pluginPaused {
                         Text(PluginBatchDelayPresentation.resumeText(delayText: pluginDelayText))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
 
-                    if let pluginRunStatus {
+                    if let pluginRunStatus = runState.pluginRunStatus {
                         Text(pluginRunStatus)
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -335,13 +329,13 @@ struct BatchView: View {
             GroupBox("Live log") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
-                        if let batchCurrentArchive, running {
+                        if let batchCurrentArchive = runState.batchCurrentArchive, runState.running {
                             Text("Tag batch: \(batchCurrentArchive)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        if let pluginCurrentArchive, pluginRunning {
+                        if let pluginCurrentArchive = runState.pluginCurrentArchive, runState.pluginRunning {
                             Text("Plugin batch: \(pluginCurrentArchive)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -349,29 +343,29 @@ struct BatchView: View {
                         }
                         Spacer()
                         Button("Clear") {
-                            batchLiveEvents = []
-                            pluginLiveEvents = []
-                            liveEvents = []
-                            errors = []
+                            runState.batchLiveEvents = []
+                            runState.pluginLiveEvents = []
+                            runState.liveEvents = []
+                            runState.errors = []
                         }
-                        .disabled(liveEvents.isEmpty && errors.isEmpty)
+                        .disabled(runState.liveEvents.isEmpty && runState.errors.isEmpty)
                     }
 
-                    if liveEvents.isEmpty && errors.isEmpty {
+                    if runState.liveEvents.isEmpty && runState.errors.isEmpty {
                         Text("No live events yet.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 4) {
-                                ForEach(liveEvents, id: \.self) { event in
+                                ForEach(runState.liveEvents, id: \.self) { event in
                                     Text(event)
                                         .font(.caption2.monospaced())
                                         .foregroundStyle(.secondary)
                                         .textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                ForEach(errors, id: \.self) { e in
+                                ForEach(runState.errors, id: \.self) { e in
                                     Text("[ERROR] \(e)")
                                         .font(.caption2.monospaced())
                                         .foregroundStyle(.red)
@@ -495,11 +489,6 @@ struct BatchView: View {
     }
 
     func invalidatePreview() {
-        guard previewWorkflow.activeRun != nil else {
-            previewRows = []
-            previewStatus = nil
-            return
-        }
         previewWorkflow.requestCancellation()
         previewTask?.cancel()
         previewRows = []
@@ -510,30 +499,28 @@ struct BatchView: View {
     func generatePreview(
         sampleSize: Int = 10,
         executePlugin: Bool = false,
-        purpose: BatchPreviewWorkflow.Intent = .previewOnly,
-        pendingBatch: PluginBatchLaunch? = nil
+        pendingBatch: PluginBatchLaunch
     ) -> BatchPreviewStartResult {
         guard let profile = appModel.selectedProfile else { return .unavailable }
         let selectedArcids = selectedArcidsSorted
         let actualSampleSize = min(max(0, sampleSize), selectedArcids.count)
         let arcids = Array(selectedArcids.prefix(actualSampleSize))
         guard !arcids.isEmpty else { return .unavailable }
-        guard purpose != .previewThenQueue || pendingBatch != nil else { return .unavailable }
         let previewRun: BatchPreviewWorkflow.Run
-        switch previewWorkflow.begin(intent: purpose) {
+        switch previewWorkflow.begin() {
         case .started(let run):
             previewRun = run
         case .alreadyRunning:
             return .alreadyRunning
         }
 
-        let includeTagEdits = !executePlugin && purpose != .previewThenQueue
-        let add = includeTagEdits ? parseTags(addTagsText) : []
-        let remove = includeTagEdits ? parseTags(removeTagsText) : []
+        let includeTagEdits = false
+        let add: [String] = []
+        let remove: [String] = []
         let pluginID = selectedPluginID
         let pluginArgument = pluginArgText
         let applyMode = pluginApplyMode
-        let delaySeconds = sanitizedDelaySeconds(from: pluginDelayText)
+        let delaySeconds = PluginBatchDelayPresentation.seconds(from: pluginDelayText)
         let hasTagOps = !add.isEmpty || !remove.isEmpty
         let hasPluginOp = pluginID != nil
 
@@ -671,7 +658,7 @@ struct BatchView: View {
 
                 if completion == .cancelled {
                     if executePlugin {
-                        pluginRunStatus = "Preview cancelled. Batch was not queued."
+                        runState.pluginRunStatus = "Preview cancelled. Batch was not queued."
                     }
                     return
                 }
@@ -680,7 +667,7 @@ struct BatchView: View {
                     previewStatus = "Preview failed for one or more archives. Batch was not queued."
                     if executePlugin {
                         appendPluginLiveEvent("Preview failed; batch was not queued")
-                        pluginRunStatus = "Preview failed. Batch was not queued."
+                        runState.pluginRunStatus = "Preview failed. Batch was not queued."
                         appModel.activity.add(.init(
                             kind: .warning,
                             title: "Plugin batch preview failed",
@@ -693,13 +680,13 @@ struct BatchView: View {
                 if !hasTagOps && !hasPluginOp {
                     previewStatus = "Preview generated\(suffix), but no operations are currently configured."
                 } else if hasPluginOp {
-                    previewStatus = "Preview generated for \(rows.count) archives\(suffix). Plugin delay between runs: \(delayDisplay(delaySeconds))s."
+                    previewStatus = "Preview generated for \(rows.count) archives\(suffix). Plugin delay between runs: \(PluginBatchDelayPresentation.display(delaySeconds))s."
                 } else {
                     previewStatus = "Preview generated for \(rows.count) archives\(suffix)."
                 }
                 if executePlugin {
                     appendPluginLiveEvent("Preview completed for \(rows.count) archives\(suffix)")
-                    pluginRunStatus = "Preview complete for \(rows.count) archives\(suffix)."
+                    runState.pluginRunStatus = "Preview complete for \(rows.count) archives\(suffix)."
                     appModel.activity.add(.init(
                         kind: .action,
                         title: "Plugin batch preview generated",
@@ -707,7 +694,7 @@ struct BatchView: View {
                     ))
                 }
 
-                if completion == .queueBatch, let pendingBatch {
+                if completion == .queueBatch {
                     queuePluginBatch(pendingBatch)
                 }
             }
@@ -719,43 +706,10 @@ struct BatchView: View {
         return pluginsVM.plugins.first(where: { $0.id == id })
     }
 
-    @ViewBuilder
-    func pluginOptionRow(_ param: PluginInfo.Parameter) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            let option = PluginMetadataSupport.optionPresentation(for: param)
-            if option.isBoolean, let boolValue = option.booleanValue {
-                Toggle(isOn: .constant(boolValue)) {
-                    Text(option.name)
-                        .font(.caption.weight(.semibold))
-                }
-                .toggleStyle(.switch)
-                .disabled(true)
-            } else {
-                Text(option.name)
-                    .font(.caption.weight(.semibold))
-                TextField("", text: .constant(option.valueText))
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(true)
-                    .font(.caption2.monospaced())
-            }
-
-            if let desc = param.description, !desc.isEmpty {
-                Text(desc)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-        }
-        .padding(6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
     func applyDefaultPluginDelayFromSelection() {
-        guard !pluginPaused && !pluginRunning else { return }
+        guard !runState.pluginPaused && !runState.pluginRunning else { return }
         let seconds = defaultPluginDelaySeconds(for: selectedPlugin)
-        pluginDelayText = delayDisplay(seconds)
+        pluginDelayText = PluginBatchDelayPresentation.display(seconds)
     }
 
     func defaultPluginDelaySeconds(for plugin: PluginInfo?) -> Double {
@@ -769,7 +723,7 @@ struct BatchView: View {
 
         for param in candidates {
             let raw = PluginMetadataSupport.optionPresentation(for: param).valueText
-            let value = sanitizedDelaySeconds(from: raw)
+            let value = PluginBatchDelayPresentation.seconds(from: raw)
             if value > 0 || raw.trimmingCharacters(in: .whitespacesAndNewlines) == "0" {
                 return value
             }
@@ -777,13 +731,6 @@ struct BatchView: View {
         return 4
     }
 
-    func sanitizedDelaySeconds(from raw: String) -> Double {
-        PluginBatchDelayPresentation.seconds(from: raw)
-    }
-
-    func delayDisplay(_ seconds: Double) -> String {
-        PluginBatchDelayPresentation.display(seconds)
-    }
     func summarizeMetadataChanges(
         beforeTitle: String,
         beforeTags: String,
@@ -832,34 +779,19 @@ struct BatchView: View {
             afterSummary: afterSummary
         )
 
-        if lines.count == 1, lines[0] == "No metadata changes." {
-            return "\(prefix) \(displayName(for: arcid)) • No metadata changes."
-        }
         return "\(prefix) \(displayName(for: arcid)) • \(lines.joined(separator: " | "))"
-    }
-
-    func uniqueTagCSV(_ value: String) -> String {
-        var out: [String] = []
-        var seen: Set<String> = []
-        for tag in parseTags(value) {
-            let key = tag.lowercased()
-            if seen.insert(key).inserted {
-                out.append(tag)
-            }
-        }
-        return out.joined(separator: ", ")
     }
 
     func appendBatchLiveEvent(_ message: String) {
         let entry = "[\(timeStamp())] \(message)"
-        batchLiveEvents.insert(entry, at: 0)
-        liveEvents.insert("[\(timeStamp())] [TAG] \(message)", at: 0)
+        runState.batchLiveEvents.insert(entry, at: 0)
+        runState.liveEvents.insert("[\(timeStamp())] [TAG] \(message)", at: 0)
     }
 
     func appendPluginLiveEvent(_ message: String) {
         let entry = "[\(timeStamp())] \(message)"
-        pluginLiveEvents.insert(entry, at: 0)
-        liveEvents.insert("[\(timeStamp())] [PLUGIN] \(message)", at: 0)
+        runState.pluginLiveEvents.insert(entry, at: 0)
+        runState.liveEvents.insert("[\(timeStamp())] [PLUGIN] \(message)", at: 0)
     }
 
     func timeStamp() -> String {
@@ -871,96 +803,40 @@ struct BatchView: View {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
+}
 
-    var running: Bool {
-        get { runState.running }
-        nonmutating set { runState.running = newValue }
-    }
+@MainActor
+@ViewBuilder
+func pluginOptionRow(_ param: PluginInfo.Parameter, nameFont: Font) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+        let option = PluginMetadataSupport.optionPresentation(for: param)
+        if option.isBoolean, let boolValue = option.booleanValue {
+            Toggle(isOn: .constant(boolValue)) {
+                Text(option.name)
+                    .font(nameFont)
+            }
+            .toggleStyle(.switch)
+            .disabled(true)
+        } else {
+            Text(option.name)
+                .font(nameFont)
+            TextField("", text: .constant(option.valueText))
+                .textFieldStyle(.roundedBorder)
+                .disabled(true)
+                .font(.caption2.monospaced())
+        }
 
-    var batchCancelRequested: Bool {
-        get { runState.batchCancelRequested }
-        nonmutating set { runState.batchCancelRequested = newValue }
+        if let desc = param.description, !desc.isEmpty {
+            Text(desc)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
     }
-
-    var batchPauseRequested: Bool {
-        get { runState.batchPauseRequested }
-        nonmutating set { runState.batchPauseRequested = newValue }
-    }
-
-    var batchPaused: Bool {
-        get { runState.batchPaused }
-        nonmutating set { runState.batchPaused = newValue }
-    }
-
-    var progressText: String? {
-        get { runState.progressText }
-        nonmutating set { runState.progressText = newValue }
-    }
-
-    var errors: [String] {
-        get { runState.errors }
-        nonmutating set { runState.errors = newValue }
-    }
-
-    var task: Task<Void, Never>? {
-        get { runState.task }
-        nonmutating set { runState.task = newValue }
-    }
-
-    var batchCurrentArchive: String? {
-        get { runState.batchCurrentArchive }
-        nonmutating set { runState.batchCurrentArchive = newValue }
-    }
-
-    var batchLiveEvents: [String] {
-        get { runState.batchLiveEvents }
-        nonmutating set { runState.batchLiveEvents = newValue }
-    }
-
-    var pluginRunning: Bool {
-        get { runState.pluginRunning }
-        nonmutating set { runState.pluginRunning = newValue }
-    }
-
-    var pluginCancelRequested: Bool {
-        get { runState.pluginCancelRequested }
-        nonmutating set { runState.pluginCancelRequested = newValue }
-    }
-
-    var pluginPauseRequested: Bool {
-        get { runState.pluginPauseRequested }
-        nonmutating set { runState.pluginPauseRequested = newValue }
-    }
-
-    var pluginPaused: Bool {
-        get { runState.pluginPaused }
-        nonmutating set { runState.pluginPaused = newValue }
-    }
-
-    var pluginRunStatus: String? {
-        get { runState.pluginRunStatus }
-        nonmutating set { runState.pluginRunStatus = newValue }
-    }
-
-    var pluginTask: Task<Void, Never>? {
-        get { runState.pluginTask }
-        nonmutating set { runState.pluginTask = newValue }
-    }
-
-    var pluginCurrentArchive: String? {
-        get { runState.pluginCurrentArchive }
-        nonmutating set { runState.pluginCurrentArchive = newValue }
-    }
-
-    var pluginLiveEvents: [String] {
-        get { runState.pluginLiveEvents }
-        nonmutating set { runState.pluginLiveEvents = newValue }
-    }
-
-    var liveEvents: [String] {
-        get { runState.liveEvents }
-        nonmutating set { runState.liveEvents = newValue }
-    }
+    .padding(6)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color.primary.opacity(0.06))
+    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 }
 
 private struct PluginPreviewFailure: LocalizedError {

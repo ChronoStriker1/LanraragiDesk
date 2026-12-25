@@ -284,7 +284,7 @@ struct ArchiveMetadataEditorView: View {
                                     ScrollView(.vertical) {
                                         VStack(alignment: .leading, spacing: 8) {
                                             ForEach(plugin.parameters) { param in
-                                                pluginOptionRow(param)
+                                                pluginOptionRow(param, nameFont: .caption2.weight(.semibold))
                                             }
                                         }
                                     }
@@ -397,31 +397,21 @@ struct ArchiveMetadataEditorView: View {
         } else {
             isLoading = true
             defer { isLoading = false }
-            let clock = ContinuousClock()
-            let startedAt = clock.now
             do {
-                let m = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
-                reportTiming(
+                let m = try await ArchiveMetadataEditorSaver.timed(
                     .metadataRefresh,
-                    startedAt: startedAt,
-                    clock: clock,
-                    outcome: .succeeded
-                )
+                    onRequestTiming: onRequestTiming
+                ) {
+                    try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
+                }
                 apply(meta: m)
             } catch {
-                reportTiming(
-                    .metadataRefresh,
-                    startedAt: startedAt,
-                    clock: clock,
-                    outcome: timingOutcome(for: error)
-                )
                 if Task.isCancelled { return }
                 errorText = ErrorPresenter.short(error)
             }
         }
 
-        let settings = tagSuggestionSettings()
-        await appModel.tagSuggestions.prewarm(profile: profile, settings: settings)
+        await appModel.tagSuggestions.prewarm(profile: profile, settings: AppSettings.tagSuggestionSettings())
     }
 
     private func apply(meta: ArchiveMetadata) {
@@ -482,22 +472,6 @@ struct ArchiveMetadataEditorView: View {
             errorText = ErrorPresenter.short(error)
             appModel.activity.add(.init(kind: .error, title: "Metadata update failed", detail: "\(arcid)\n\(error)"))
         }
-    }
-
-    private func timingOutcome(for error: Error) -> LibraryRequestTimingOutcome {
-        if Task.isCancelled || error is CancellationError {
-            return .cancelled
-        }
-        return .failed
-    }
-
-    private func reportTiming(
-        _ operation: LibraryRequestTimingOperation,
-        startedAt: ContinuousClock.Instant,
-        clock: ContinuousClock,
-        outcome: LibraryRequestTimingOutcome
-    ) {
-        onRequestTiming?(operation, startedAt.duration(to: clock.now), outcome)
     }
 
     private func addTagFromQuery() {
@@ -603,10 +577,6 @@ struct ArchiveMetadataEditorView: View {
         }
     }
 
-    private func tagSuggestionSettings() -> TagSuggestionStore.Settings {
-        AppSettings.tagSuggestionSettings()
-    }
-
     private func queueSuggestionRefresh() {
         suggestionTask?.cancel()
         let query = tagQuery
@@ -624,15 +594,13 @@ struct ArchiveMetadataEditorView: View {
     private func refreshSuggestions(for query: String) async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
-            await MainActor.run { tagSuggestions = [] }
+            tagSuggestions = []
             return
         }
 
-        let settings = tagSuggestionSettings()
-
-        let sugg = await appModel.tagSuggestions.suggestions(profile: profile, settings: settings, prefix: q, limit: 20)
+        let sugg = await appModel.tagSuggestions.suggestions(profile: profile, settings: AppSettings.tagSuggestionSettings(), prefix: q, limit: 20)
         guard !Task.isCancelled, tagQuery == query else { return }
-        await MainActor.run { tagSuggestions = sugg }
+        tagSuggestions = sugg
     }
 
     private func loadPlugins() async {
@@ -653,12 +621,10 @@ struct ArchiveMetadataEditorView: View {
             do {
                 let job = try await pluginsVM.queue(profile: profile, pluginID: pluginID, arcid: arcid, arg: pluginArgText)
                 pluginsVM.trackQueuedJob(profile: profile, pluginID: pluginID, arcid: arcid, jobID: job.job)
-                await MainActor.run {
-                    pluginRunning = false
-                    pluginRunStatus = job.job > 0
-                        ? "Queued job \(job.job)."
-                        : "Plugin executed (server did not return a trackable job id)."
-                }
+                pluginRunning = false
+                pluginRunStatus = job.job > 0
+                    ? "Queued job \(job.job)."
+                    : "Plugin executed (server did not return a trackable job id)."
                 let detail = job.job > 0
                     ? "\(pluginID) • \(arcid) • job \(job.job)"
                     : "\(pluginID) • \(arcid) • executed (no job id returned)"
@@ -677,7 +643,7 @@ struct ArchiveMetadataEditorView: View {
                     case .failed:
                         await reportQueuedPluginFailure(completion.metadataResult, pluginID: pluginID, jobID: job.job)
                     case .queued, .running, .unknown:
-                        _ = await refreshMetadataAfterPlugin(
+                        await refreshMetadataAfterPlugin(
                             status: "Plugin job \(job.job) has an indeterminate outcome. Metadata refreshed.",
                             previousSignature: prePluginSignature,
                             unchangedStatus: "Plugin job \(job.job) has an indeterminate outcome. No metadata changes detected."
@@ -689,16 +655,14 @@ struct ArchiveMetadataEditorView: View {
                         ))
                     }
                 } else {
-                    _ = await refreshMetadataAfterPlugin(
+                    await refreshMetadataAfterPlugin(
                         status: "Plugin completed. Metadata refreshed.",
                         previousSignature: prePluginSignature
                     )
                 }
             } catch {
-                await MainActor.run {
-                    pluginRunning = false
-                    pluginRunStatus = "Failed: \(ErrorPresenter.short(error))"
-                }
+                pluginRunning = false
+                pluginRunStatus = "Failed: \(ErrorPresenter.short(error))"
                 appModel.activity.add(.init(kind: .error, title: "Plugin queue failed", detail: "\(pluginID) • \(arcid)\n\(error)"))
             }
         }
@@ -714,9 +678,7 @@ struct ArchiveMetadataEditorView: View {
         case .patch(let patch):
             await applyQueuedPluginPatch(patch, pluginID: pluginID, jobID: jobID)
         case .noChanges:
-            await MainActor.run {
-                pluginRunStatus = "Plugin completed. No metadata changes returned."
-            }
+            pluginRunStatus = "Plugin completed. No metadata changes returned."
             appModel.activity.add(.init(
                 kind: .action,
                 title: "Plugin completed with no metadata changes",
@@ -726,7 +688,7 @@ struct ArchiveMetadataEditorView: View {
             await reportQueuedPluginFailure(result, pluginID: pluginID, jobID: jobID)
         case .missing:
             if result.shouldRefreshServerMetadata {
-                _ = await refreshMetadataAfterPlugin(
+                await refreshMetadataAfterPlugin(
                     status: "Plugin job \(jobID) result unavailable. Server metadata refreshed.",
                     previousSignature: previousSignature,
                     unchangedStatus: "Plugin job \(jobID) result unavailable. No server metadata changes detected."
@@ -738,9 +700,7 @@ struct ArchiveMetadataEditorView: View {
                 detail: "\(pluginID) • \(arcid) • job \(jobID) • server metadata refresh attempted without rerunning"
             ))
         case .malformed:
-            await MainActor.run {
-                pluginRunStatus = "Plugin job \(jobID) returned malformed metadata. Metadata was not applied."
-            }
+            pluginRunStatus = "Plugin job \(jobID) returned malformed metadata. Metadata was not applied."
             appModel.activity.add(.init(
                 kind: .warning,
                 title: "Malformed plugin result",
@@ -748,9 +708,7 @@ struct ArchiveMetadataEditorView: View {
             ))
         case .nonMetadata(let type):
             let suffix = type.map { " (\($0))" } ?? ""
-            await MainActor.run {
-                pluginRunStatus = "Plugin completed\(suffix). No metadata output to apply."
-            }
+            pluginRunStatus = "Plugin completed\(suffix). No metadata output to apply."
             appModel.activity.add(.init(
                 kind: .action,
                 title: "Non-metadata plugin completed",
@@ -787,10 +745,8 @@ struct ArchiveMetadataEditorView: View {
                 summary: updatedSummary
             )
             guard currentSignature != updatedSignature else {
-                await MainActor.run {
-                    apply(meta: current)
-                    pluginRunStatus = "Plugin completed. Returned metadata is unchanged."
-                }
+                apply(meta: current)
+                pluginRunStatus = "Plugin completed. Returned metadata is unchanged."
                 appModel.activity.add(.init(
                     kind: .action,
                     title: "Plugin completed with no metadata changes",
@@ -806,20 +762,16 @@ struct ArchiveMetadataEditorView: View {
                 tags: updatedTags,
                 summary: updatedSummary
             )
-            await MainActor.run {
-                apply(meta: updated)
-                onSaved(updated)
-                pluginRunStatus = "Plugin output applied and metadata refreshed."
-            }
+            apply(meta: updated)
+            onSaved(updated)
+            pluginRunStatus = "Plugin output applied and metadata refreshed."
             appModel.activity.add(.init(
                 kind: .action,
                 title: "Plugin output applied",
                 detail: "\(pluginID) • \(arcid) • job \(jobID)"
             ))
         } catch {
-            await MainActor.run {
-                pluginRunStatus = "Plugin completed, but output apply failed: \(ErrorPresenter.short(error))"
-            }
+            pluginRunStatus = "Plugin completed, but output apply failed: \(ErrorPresenter.short(error))"
             appModel.activity.add(.init(
                 kind: .warning,
                 title: "Plugin output apply failed",
@@ -834,10 +786,8 @@ struct ArchiveMetadataEditorView: View {
         jobID: Int
     ) async {
         let message = result?.failureMessage
-        await MainActor.run {
-            pluginRunStatus = message.map { "Plugin job \(jobID) failed: \($0)" }
-                ?? "Plugin job \(jobID) failed."
-        }
+        pluginRunStatus = message.map { "Plugin job \(jobID) failed: \($0)" }
+            ?? "Plugin job \(jobID) failed."
         appModel.activity.add(.init(
             kind: .warning,
             title: "Plugin job failed",
@@ -847,94 +797,49 @@ struct ArchiveMetadataEditorView: View {
 
     private func refreshMetadataAfterPlugin(
         status: String,
-        previousSignature: String? = nil,
+        previousSignature: String,
         unchangedStatus: String = "Plugin completed. No metadata changes detected."
-    ) async -> Bool {
+    ) async {
         do {
             var updated: ArchiveMetadata?
             for attempt in 0..<6 {
                 let latest = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
                 updated = latest
-                if let previousSignature {
-                    let latestSignature = PluginMetadataSupport.signature(
-                        title: latest.title ?? "",
-                        tags: latest.tags ?? "",
-                        summary: latest.summary ?? ""
-                    )
-                    if latestSignature != previousSignature {
-                        break
-                    }
-                    if attempt < 5 {
-                        try? await Task.sleep(for: .seconds(1))
-                    }
-                } else {
+                let latestSignature = PluginMetadataSupport.signature(
+                    title: latest.title ?? "",
+                    tags: latest.tags ?? "",
+                    summary: latest.summary ?? ""
+                )
+                if latestSignature != previousSignature {
                     break
+                }
+                if attempt < 5 {
+                    try? await Task.sleep(for: .seconds(1))
                 }
             }
 
-            guard let updated else { return false }
-            let changed = previousSignature.map {
-                PluginMetadataSupport.signature(title: updated.title ?? "", tags: updated.tags ?? "", summary: updated.summary ?? "") != $0
-            } ?? true
-            await MainActor.run {
-                if changed {
-                    apply(meta: updated)
-                    pluginRunStatus = status
-                } else {
-                    apply(meta: updated)
-                    pluginRunStatus = unchangedStatus
-                }
-            }
+            guard let updated else { return }
+            let changed = PluginMetadataSupport.signature(
+                title: updated.title ?? "",
+                tags: updated.tags ?? "",
+                summary: updated.summary ?? ""
+            ) != previousSignature
+            apply(meta: updated)
+            pluginRunStatus = changed ? status : unchangedStatus
             if changed {
                 appModel.activity.add(.init(kind: .action, title: "Plugin metadata refreshed", detail: arcid))
             } else {
                 appModel.activity.add(.init(kind: .action, title: "Plugin completed with no metadata changes", detail: arcid))
             }
-            return changed
         } catch {
-            await MainActor.run {
-                pluginRunStatus = "Plugin finished, but refresh failed: \(ErrorPresenter.short(error))"
-            }
+            pluginRunStatus = "Plugin finished, but refresh failed: \(ErrorPresenter.short(error))"
             appModel.activity.add(.init(kind: .warning, title: "Plugin refresh failed", detail: "\(arcid)\n\(error)"))
-            return false
         }
     }
 
     private var selectedPlugin: PluginInfo? {
         guard let id = selectedPluginID else { return nil }
         return pluginsVM.plugins.first(where: { $0.id == id })
-    }
-
-    @ViewBuilder
-    private func pluginOptionRow(_ param: PluginInfo.Parameter) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            let option = PluginMetadataSupport.optionPresentation(for: param)
-            if option.isBoolean, let boolValue = option.booleanValue {
-                Toggle(isOn: .constant(boolValue)) {
-                    Text(option.name)
-                        .font(.caption2.weight(.semibold))
-                }
-                .toggleStyle(.switch)
-                .disabled(true)
-            } else {
-                Text(option.name)
-                    .font(.caption2.weight(.semibold))
-                TextField("", text: .constant(option.valueText))
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(true)
-                    .font(.caption2.monospaced())
-            }
-            if let desc = param.description, !desc.isEmpty {
-                Text(desc)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-        }
-        .padding(6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -1055,15 +960,12 @@ private enum MetadataTagFormatter {
     }
 
     private static func makeItem(from token: String) -> Item? {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        let (namespace, value) = splitNamespace(trimmed)
+        let (namespace, value) = TagParsing.splitNamespace(token)
         let canonicalToken = namespace.isEmpty ? value : "\(namespace):\(value)"
         guard !canonicalToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         let display: String
-        if isDateNamespace(namespace), let formatted = TagParsing.formatDateTagValue(value) {
+        if TagParsing.isDateNamespace(namespace), let formatted = TagParsing.formatDateTagValue(value) {
             display = "\(namespace):\(formatted)"
         } else {
             display = canonicalToken
@@ -1082,21 +984,32 @@ private enum MetadataTagFormatter {
         if a != "tag", b == "tag" { return false }
         return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
     }
-
-    private static func splitNamespace(_ token: String) -> (String, String) {
-        guard let idx = token.firstIndex(of: ":") else { return ("", token) }
-        let ns = String(token[..<idx]).trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = String(token[token.index(after: idx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (ns, value)
-    }
-
-    private static func isDateNamespace(_ namespace: String) -> Bool {
-        let ns = namespace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return ns == "date_added" || ns == "dateadded" || ns == "date"
-    }
 }
 
 enum ArchiveMetadataEditorSaver {
+    @MainActor
+    static func timed<T>(
+        _ operation: LibraryRequestTimingOperation,
+        onRequestTiming: (@MainActor (
+            LibraryRequestTimingOperation,
+            Duration,
+            LibraryRequestTimingOutcome
+        ) -> Void)?,
+        body: () async throws -> T
+    ) async throws -> T {
+        let clock = ContinuousClock()
+        let startedAt = clock.now
+        do {
+            let result = try await body()
+            onRequestTiming?(operation, startedAt.duration(to: clock.now), .succeeded)
+            return result
+        } catch {
+            let outcome: LibraryRequestTimingOutcome = (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
+            onRequestTiming?(operation, startedAt.duration(to: clock.now), outcome)
+            throw error
+        }
+    }
+
     @MainActor
     static func save(
         profile: Profile,
@@ -1130,16 +1043,8 @@ enum ArchiveMetadataEditorSaver {
             return nil
         }
 
-        let refreshClock = ContinuousClock()
-        let refreshStartedAt = refreshClock.now
-        let latest: ArchiveMetadata
-        do {
-            latest = try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
-            onRequestTiming?(.metadataRefresh, refreshStartedAt.duration(to: refreshClock.now), .succeeded)
-        } catch {
-            let outcome: LibraryRequestTimingOutcome = (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
-            onRequestTiming?(.metadataRefresh, refreshStartedAt.duration(to: refreshClock.now), outcome)
-            throw error
+        let latest = try await timed(.metadataRefresh, onRequestTiming: onRequestTiming) {
+            try await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
         }
 
         let latestTitle = (latest.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1152,22 +1057,14 @@ enum ArchiveMetadataEditorSaver {
             latestRaw: latest.tags ?? ""
         )
 
-        let updateClock = ContinuousClock()
-        let updateStartedAt = updateClock.now
-        do {
-            let updated = try await archives.updateMetadata(
+        return try await timed(.metadataUpdate, onRequestTiming: onRequestTiming) {
+            try await archives.updateMetadata(
                 profile: profile,
                 arcid: arcid,
                 title: titleToSend,
                 tags: tagsToSend,
                 summary: summaryToSend
             )
-            onRequestTiming?(.metadataUpdate, updateStartedAt.duration(to: updateClock.now), .succeeded)
-            return updated
-        } catch {
-            let outcome: LibraryRequestTimingOutcome = (Task.isCancelled || error is CancellationError) ? .cancelled : .failed
-            onRequestTiming?(.metadataUpdate, updateStartedAt.duration(to: updateClock.now), outcome)
-            throw error
         }
     }
 

@@ -7,8 +7,8 @@ import LanraragiKit
 extension BatchView {
     func run() {
         guard let profile = appModel.selectedProfile else { return }
-        let add = parseTags(addTagsText)
-        let remove = parseTags(removeTagsText)
+        let add = TagParsing.tokens(addTagsText)
+        let remove = TagParsing.tokens(removeTagsText)
         let arcids = appModel.selection.arcids.filter { !LANraragiID.isTankoubon($0) }.sorted()
         if arcids.isEmpty { return }
         if add.isEmpty && remove.isEmpty { return }
@@ -23,13 +23,11 @@ extension BatchView {
             inProgress: true,
             paused: false,
             interrupted: false,
-            doneCount: 0,
             errorCount: 0,
             lastProgressText: "Starting…",
             lastCurrentArchive: nil,
             lastErrors: [],
-            lastLiveEvents: [],
-            lastUpdatedAt: Date()
+            lastLiveEvents: []
         )
         saveTagBatchCheckpoint(checkpoint)
         refreshResumableTagBatch()
@@ -60,47 +58,42 @@ extension BatchView {
         let carriedErrorCount = resumed ? max(initialErrorCount, startingErrors.count) : 0
         let overflowPriorErrors = max(0, carriedErrorCount - startingErrors.count)
 
-        running = true
-        batchCancelRequested = false
-        batchPauseRequested = false
-        batchPaused = false
-        batchCurrentArchive = nil
-        errors = startingErrors
+        runState.running = true
+        runState.batchCancelRequested = false
+        runState.batchPauseRequested = false
+        runState.batchCurrentArchive = nil
+        runState.errors = startingErrors
         if !resumed {
-            batchLiveEvents = []
+            runState.batchLiveEvents = []
         }
         if resumed {
             let startHuman = min(max(startIndex + 1, 1), max(arcids.count, 1))
-            progressText = "Resumed at archive \(startHuman)/\(arcids.count)…"
+            runState.progressText = "Resumed at archive \(startHuman)/\(arcids.count)…"
             appendBatchLiveEvent("Resumed at \(startHuman)/\(arcids.count)")
             appModel.activity.add(.init(kind: .action, title: "Tag batch resumed", detail: "\(startHuman)/\(arcids.count)"))
         } else {
-            progressText = "Starting…"
+            runState.progressText = "Starting…"
             appModel.activity.add(.init(kind: .action, title: "Batch started", detail: "\(arcids.count) archives"))
             appendBatchLiveEvent("Started \(arcids.count) archives")
         }
         persistTagCheckpointUI(
             inProgress: true,
             paused: false,
-            interrupted: false,
-            doneCount: startingDone,
             errorCount: carriedErrorCount,
-            progressText: progressText,
+            progressText: runState.progressText,
             currentArchive: nil
         )
 
-        task?.cancel()
-        task = Task {
+        runState.task?.cancel()
+        runState.task = Task {
             var done = startingDone
             for index in startIndex..<arcids.count {
                 let arcid = arcids[index]
-                if await MainActor.run(body: { batchCancelRequested || batchPauseRequested }) { break }
-                await MainActor.run {
-                    batchCurrentArchive = displayName(for: arcid)
-                }
+                if runState.batchCancelRequested || runState.batchPauseRequested { break }
+                runState.batchCurrentArchive = displayName(for: arcid)
 
-                let currentErrorsBefore = await MainActor.run { errors.count + overflowPriorErrors }
-                persistTagCheckpointIndexAndUI(nextIndex: index, done: done, errorCount: currentErrorsBefore, total: arcids.count)
+                let currentErrorsBefore = runState.errors.count + overflowPriorErrors
+                persistTagCheckpointIndexAndUI(nextIndex: index, errorCount: currentErrorsBefore)
 
                 do {
                     let outcome = try await TagBatchArchiveUpdater.apply(
@@ -109,53 +102,43 @@ extension BatchView {
                         add: add,
                         remove: remove,
                         archives: appModel.archives,
-                        isCancelled: { await MainActor.run { batchCancelRequested } }
+                        isCancelled: { await MainActor.run { runState.batchCancelRequested } }
                     )
                     if case .cancelled = outcome { break }
                     switch outcome {
                     case .cancelled:
                         break
                     case .unchanged:
-                        await MainActor.run {
-                            appendBatchLiveEvent("No changes for \(displayName(for: arcid))")
-                        }
+                        appendBatchLiveEvent("No changes for \(displayName(for: arcid))")
                         done += 1
-                        await MainActor.run {
-                            progressText = TagBatchResumeState.progressLine(forIndex: index, total: arcids.count)
-                        }
-                        let unchangedErrors = await MainActor.run { errors.count + overflowPriorErrors }
-                        persistTagCheckpointIndexAndUI(nextIndex: index, done: done, errorCount: unchangedErrors, total: arcids.count)
+                        runState.progressText = TagBatchResumeState.progressLine(forIndex: index, total: arcids.count)
+                        let unchangedErrors = runState.errors.count + overflowPriorErrors
+                        persistTagCheckpointIndexAndUI(nextIndex: index, errorCount: unchangedErrors)
                         continue
                     case .updated(let meta, let newTags):
-                        await MainActor.run {
-                            appendBatchLiveEvent(metadataChangeLiveMessage(
-                                prefix: "Saved",
-                                arcid: arcid,
-                                beforeTitle: meta.title ?? "",
-                                beforeTags: meta.tags ?? "",
-                                beforeSummary: meta.summary ?? "",
-                                afterTitle: meta.title ?? "",
-                                afterTags: newTags,
-                                afterSummary: meta.summary ?? ""
-                            ))
-                        }
+                        appendBatchLiveEvent(metadataChangeLiveMessage(
+                            prefix: "Saved",
+                            arcid: arcid,
+                            beforeTitle: meta.title ?? "",
+                            beforeTags: meta.tags ?? "",
+                            beforeSummary: meta.summary ?? "",
+                            afterTitle: meta.title ?? "",
+                            afterTags: newTags,
+                            afterSummary: meta.summary ?? ""
+                        ))
                     }
                 } catch {
                     let msg = "\(arcid): \(ErrorPresenter.short(error))"
-                    await MainActor.run {
-                        errors.append(msg)
-                        appendBatchLiveEvent("Failed \(displayName(for: arcid)): \(ErrorPresenter.short(error))")
-                    }
+                    runState.errors.append(msg)
+                    appendBatchLiveEvent("Failed \(displayName(for: arcid)): \(ErrorPresenter.short(error))")
                 }
 
                 done += 1
-                await MainActor.run {
-                    progressText = TagBatchResumeState.progressLine(forIndex: index, total: arcids.count)
-                }
-                let currentErrorsAfter = await MainActor.run { errors.count + overflowPriorErrors }
-                persistTagCheckpointIndexAndUI(nextIndex: index, done: done, errorCount: currentErrorsAfter, total: arcids.count)
+                runState.progressText = TagBatchResumeState.progressLine(forIndex: index, total: arcids.count)
+                let currentErrorsAfter = runState.errors.count + overflowPriorErrors
+                persistTagCheckpointIndexAndUI(nextIndex: index, errorCount: currentErrorsAfter)
 
-                if await MainActor.run(body: { batchPauseRequested }) {
+                if runState.batchPauseRequested {
                     if let existing = loadTagBatchCheckpoint() {
                         var updated = existing
                         // Redo the last touched archive on resume.
@@ -163,131 +146,83 @@ extension BatchView {
                         updated.paused = true
                         updated.inProgress = true
                         updated.interrupted = false
-                        updated.lastProgressText = progressText
-                        updated.lastCurrentArchive = batchCurrentArchive
-                        updated.doneCount = done
+                        updated.lastProgressText = runState.progressText
+                        updated.lastCurrentArchive = runState.batchCurrentArchive
                         updated.errorCount = currentErrorsAfter
-                        updated.lastErrors = Array(errors.prefix(50))
-                        updated.lastLiveEvents = trimmedCheckpointEvents(batchLiveEvents)
-                        updated.lastUpdatedAt = Date()
+                        updated.lastErrors = Array(runState.errors.prefix(50))
+                        updated.lastLiveEvents = trimmedCheckpointEvents(runState.batchLiveEvents)
                         saveTagBatchCheckpoint(updated)
                     }
                     break
                 }
             }
 
-            let cancelledByRequest = await MainActor.run { batchCancelRequested }
-            let pausedByRequest = await MainActor.run { batchPauseRequested }
+            let cancelledByRequest = runState.batchCancelRequested
+            let pausedByRequest = runState.batchPauseRequested
             let wasCancelled = cancelledByRequest || Task.isCancelled
-            let finalErrorCount = await MainActor.run { errors.count + overflowPriorErrors }
+            let finalErrorCount = runState.errors.count + overflowPriorErrors
 
-            await MainActor.run {
-                running = false
-                batchCurrentArchive = nil
-                if pausedByRequest {
-                    progressText = "Paused. Processed \(done)/\(arcids.count) with \(finalErrorCount) errors."
-                    batchPaused = true
-                } else if wasCancelled {
-                    progressText = "Cancelled."
-                } else {
-                    progressText = TagBatchResumeState.completionStatus(errorCount: finalErrorCount)
-                }
-                batchCancelRequested = false
-                batchPauseRequested = false
-                task = nil
+            runState.running = false
+            runState.batchCurrentArchive = nil
+            if pausedByRequest {
+                runState.progressText = "Paused. Processed \(done)/\(arcids.count) with \(finalErrorCount) errors."
+            } else if wasCancelled {
+                runState.progressText = "Cancelled."
+            } else {
+                runState.progressText = TagBatchResumeState.completionStatus(errorCount: finalErrorCount)
             }
+            runState.batchCancelRequested = false
+            runState.batchPauseRequested = false
+            runState.task = nil
 
             if pausedByRequest {
                 appModel.activity.add(.init(kind: .warning, title: "Batch paused"))
                 persistTagCheckpointUI(
                     inProgress: true,
                     paused: true,
-                    interrupted: false,
-                    doneCount: done,
                     errorCount: finalErrorCount,
-                    progressText: progressText,
+                    progressText: runState.progressText,
                     currentArchive: nil
                 )
-                await MainActor.run {
-                    refreshResumableTagBatch()
-                }
-            } else if wasCancelled {
-                persistTagCheckpointUI(
-                    inProgress: false,
-                    paused: false,
-                    interrupted: false,
-                    doneCount: done,
-                    errorCount: finalErrorCount,
-                    progressText: progressText,
-                    currentArchive: nil
-                )
-                clearTagBatchCheckpoint()
-                await MainActor.run {
-                    refreshResumableTagBatch()
-                }
-                appModel.activity.add(.init(kind: .warning, title: "Batch cancelled"))
-            } else if finalErrorCount == 0 {
-                persistTagCheckpointUI(
-                    inProgress: false,
-                    paused: false,
-                    interrupted: false,
-                    doneCount: done,
-                    errorCount: 0,
-                    progressText: progressText,
-                    currentArchive: nil
-                )
-                clearTagBatchCheckpoint()
-                await MainActor.run {
-                    refreshResumableTagBatch()
-                }
-                appModel.activity.add(.init(kind: .action, title: "Batch completed", detail: "\(arcids.count) archives"))
+                refreshResumableTagBatch()
             } else {
-                persistTagCheckpointUI(
-                    inProgress: false,
-                    paused: false,
-                    interrupted: false,
-                    doneCount: done,
-                    errorCount: finalErrorCount,
-                    progressText: progressText,
-                    currentArchive: nil
-                )
                 clearTagBatchCheckpoint()
-                await MainActor.run {
-                    refreshResumableTagBatch()
+                refreshResumableTagBatch()
+                if wasCancelled {
+                    appModel.activity.add(.init(kind: .warning, title: "Batch cancelled"))
+                } else if finalErrorCount == 0 {
+                    appModel.activity.add(.init(kind: .action, title: "Batch completed", detail: "\(arcids.count) archives"))
+                } else {
+                    appModel.activity.add(.init(kind: .warning, title: "Batch completed with errors", detail: "\(finalErrorCount) errors"))
                 }
-                appModel.activity.add(.init(kind: .warning, title: "Batch completed with errors", detail: "\(finalErrorCount) errors"))
             }
         }
     }
 
     func requestBatchCancel() {
-        guard running, !batchCancelRequested else { return }
-        batchCancelRequested = true
-        progressText = "Stopping after current archive save finishes…"
+        guard runState.running, !runState.batchCancelRequested else { return }
+        runState.batchCancelRequested = true
+        runState.progressText = "Stopping after current archive save finishes…"
         persistTagCheckpointUI(
             inProgress: true,
             paused: false,
-            interrupted: false,
-            doneCount: nil,
             errorCount: nil,
-            progressText: progressText,
-            currentArchive: batchCurrentArchive
+            progressText: runState.progressText,
+            currentArchive: runState.batchCurrentArchive
         )
         appModel.activity.add(.init(kind: .warning, title: "Batch cancel requested"))
     }
 
     func requestBatchPause() {
-        guard running, !batchPauseRequested else { return }
-        batchPauseRequested = true
-        progressText = "Pausing after current archive save finishes…"
+        guard runState.running, !runState.batchPauseRequested else { return }
+        runState.batchPauseRequested = true
+        runState.progressText = "Pausing after current archive save finishes…"
         persistTagCheckpointUI(
             inProgress: true,
             paused: false,
-            interrupted: false,
-            doneCount: nil,
             errorCount: nil,
-            progressText: progressText,
-            currentArchive: batchCurrentArchive
+            progressText: runState.progressText,
+            currentArchive: runState.batchCurrentArchive
         )
         appModel.activity.add(.init(kind: .warning, title: "Batch pause requested"))
     }
@@ -309,15 +244,15 @@ extension BatchView {
         removeTagsText = checkpoint.removeTagsText
         restoreTagUIFromCheckpointIfNeeded(checkpoint)
 
-        let add = parseTags(checkpoint.addTagsText)
-        let remove = parseTags(checkpoint.removeTagsText)
+        let add = TagParsing.tokens(checkpoint.addTagsText)
+        let remove = TagParsing.tokens(checkpoint.removeTagsText)
         if add.isEmpty && remove.isEmpty {
             clearTagBatchCheckpoint()
             refreshResumableTagBatch()
             return
         }
 
-        let resumeState = TagBatchResumeState(checkpoint: checkpoint, existingErrors: errors)
+        let resumeState = TagBatchResumeState(checkpoint: checkpoint, existingErrors: runState.errors)
         startTagBatch(
             profile: profile,
             arcids: checkpoint.arcids,
@@ -363,10 +298,6 @@ extension BatchView {
         UserDefaults.standard.removeObject(forKey: tagBatchCheckpointKey)
     }
 
-    func parseTags(_ s: String) -> [String] {
-        TagParsing.tokens(s)
-    }
-
     func normalizeTags(_ s: String) -> String {
         TagBatchArchiveUpdater.normalizeTags(s)
     }
@@ -377,28 +308,24 @@ extension BatchView {
     func trimmedCheckpointEvents(_ events: [String]) -> [String] {
         Array(events.prefix(200))
     }
-    func persistTagCheckpointIndexAndUI(nextIndex: Int, done: Int, errorCount: Int, total: Int) {
+    func persistTagCheckpointIndexAndUI(nextIndex: Int, errorCount: Int) {
         guard let existing = loadTagBatchCheckpoint() else { return }
         var updated = existing
         updated.nextIndex = nextIndex
         updated.inProgress = true
         updated.paused = false
         updated.interrupted = false
-        updated.doneCount = done
         updated.errorCount = errorCount
-        updated.lastProgressText = progressText
-        updated.lastCurrentArchive = batchCurrentArchive
-        updated.lastErrors = Array(errors.prefix(50))
-        updated.lastLiveEvents = trimmedCheckpointEvents(batchLiveEvents)
-        updated.lastUpdatedAt = Date()
+        updated.lastProgressText = runState.progressText
+        updated.lastCurrentArchive = runState.batchCurrentArchive
+        updated.lastErrors = Array(runState.errors.prefix(50))
+        updated.lastLiveEvents = trimmedCheckpointEvents(runState.batchLiveEvents)
         saveTagBatchCheckpoint(updated)
     }
 
     func persistTagCheckpointUI(
         inProgress: Bool,
         paused: Bool,
-        interrupted: Bool,
-        doneCount: Int?,
         errorCount: Int?,
         progressText: String?,
         currentArchive: String?
@@ -407,18 +334,16 @@ extension BatchView {
         var updated = existing
         updated.inProgress = inProgress
         updated.paused = paused
-        updated.interrupted = interrupted
-        if let doneCount { updated.doneCount = doneCount }
+        updated.interrupted = false
         if let errorCount { updated.errorCount = errorCount }
         updated.lastProgressText = progressText
         updated.lastCurrentArchive = currentArchive
-        updated.lastErrors = Array(errors.prefix(50))
-        updated.lastLiveEvents = trimmedCheckpointEvents(batchLiveEvents)
-        updated.lastUpdatedAt = Date()
+        updated.lastErrors = Array(runState.errors.prefix(50))
+        updated.lastLiveEvents = trimmedCheckpointEvents(runState.batchLiveEvents)
         saveTagBatchCheckpoint(updated)
     }
     func restoreTagUIFromCheckpointIfNeeded(_ checkpoint: TagBatchCheckpoint) {
-        guard !running && !pluginRunning else { return }
+        guard !runState.running && !runState.pluginRunning else { return }
         guard !restoredTagCheckpointUI else { return }
 
         // If the app was closed mid-run, treat as interrupted and surface context.
@@ -426,25 +351,23 @@ extension BatchView {
             if var updated = loadTagBatchCheckpoint() {
                 updated.interrupted = true
                 updated.lastProgressText = updated.lastProgressText ?? "Interrupted. Resume to continue."
-                updated.lastUpdatedAt = Date()
                 saveTagBatchCheckpoint(updated)
                 resumableTagBatch = updated
             }
         }
 
-        progressText = checkpoint.lastProgressText ?? progressText
-        batchCurrentArchive = checkpoint.lastCurrentArchive ?? batchCurrentArchive
-        errors = checkpoint.lastErrors ?? errors
-        batchLiveEvents = checkpoint.lastLiveEvents ?? batchLiveEvents
-        // Ensure combined log reflects restored events.
-        liveEvents = (checkpoint.lastLiveEvents ?? []).map { event in
+        runState.progressText = checkpoint.lastProgressText ?? runState.progressText
+        runState.batchCurrentArchive = checkpoint.lastCurrentArchive ?? runState.batchCurrentArchive
+        runState.errors = checkpoint.lastErrors ?? runState.errors
+        runState.batchLiveEvents = checkpoint.lastLiveEvents ?? runState.batchLiveEvents
+        runState.liveEvents = (checkpoint.lastLiveEvents ?? []).map { event in
             guard event.hasPrefix("["), let closingBracket = event.firstIndex(of: "]") else {
                 return "[TAG] \(event)"
             }
             let timestamp = event[...closingBracket]
             let message = event[event.index(after: closingBracket)...].drop(while: { $0.isWhitespace })
             return "\(timestamp) [TAG] \(message)"
-        } + liveEvents
+        } + runState.liveEvents
         restoredTagCheckpointUI = true
     }
     func tagCheckpointBannerText(_ checkpoint: TagBatchCheckpoint) -> String {

@@ -8,11 +8,6 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         case workflowDidNotStart
     }
 
-    func testPreviewSettingSelectsExpectedStartAction() {
-        XCTAssertEqual(BatchPreviewWorkflow.startAction(previewEnabled: true), .previewThenQueue)
-        XCTAssertEqual(BatchPreviewWorkflow.startAction(previewEnabled: false), .queueImmediately)
-    }
-
     func testPluginBatchPrimaryActionReplacesQueueOnlyWhilePaused() {
         let queue = PluginBatchPrimaryAction.select(pluginPaused: false)
         XCTAssertEqual(queue, .queue)
@@ -33,12 +28,9 @@ final class BatchPreviewWorkflowTests: XCTestCase {
             fail: 1,
             indeterminate: 0
         )
-        let resumedAt = Date(timeIntervalSince1970: 2_000)
-
         let resumed = PluginBatchResumePlan(
             checkpoint: checkpoint,
-            editedDelayText: "0.75",
-            resumedAt: resumedAt
+            editedDelayText: "0.75"
         ).checkpoint
 
         XCTAssertEqual(resumed.pluginDelayText, "0.75")
@@ -54,7 +46,6 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         XCTAssertEqual(resumed.failCount, 1)
         XCTAssertEqual(resumed.indeterminateCount, 0)
         XCTAssertEqual(resumed.lastRunStatus, "Resuming • Active delay 0.75s.")
-        XCTAssertEqual(resumed.lastUpdatedAt, resumedAt)
     }
 
     func testPluginBatchDelayStatusUsesSanitizedEditedValue() {
@@ -119,13 +110,11 @@ final class BatchPreviewWorkflowTests: XCTestCase {
             inProgress: true,
             paused: true,
             interrupted: false,
-            doneCount: 50,
             errorCount: 3,
             lastProgressText: "Paused. Processed 50/100 with 3 errors.",
             lastCurrentArchive: nil,
             lastErrors: ["arc-1: HTTP 500", "arc-2: HTTP 500", "arc-3: HTTP 500"],
-            lastLiveEvents: [],
-            lastUpdatedAt: Date(timeIntervalSince1970: 1_000)
+            lastLiveEvents: []
         )
 
         let state = TagBatchResumeState(checkpoint: checkpoint, existingErrors: [])
@@ -141,23 +130,16 @@ final class BatchPreviewWorkflowTests: XCTestCase {
 
     func testSuccessfulPreviewThenQueueQueuesExactlyOnce() throws {
         var workflow = BatchPreviewWorkflow()
-        let run = try startedRun(workflow.begin(intent: .previewThenQueue, id: UUID()))
+        let run = try startedRun(workflow.begin(id: UUID()))
 
         XCTAssertEqual(workflow.complete(run, outcome: .succeeded), .queueBatch)
         XCTAssertEqual(workflow.complete(run, outcome: .succeeded), .ignored)
         XCTAssertNil(workflow.activeRun)
     }
 
-    func testPreviewOnlyNeverQueues() throws {
-        var workflow = BatchPreviewWorkflow()
-        let run = try startedRun(workflow.begin(intent: .previewOnly, id: UUID()))
-
-        XCTAssertEqual(workflow.complete(run, outcome: .succeeded), .previewOnly)
-    }
-
     func testFailedPreviewDoesNotQueue() throws {
         var workflow = BatchPreviewWorkflow()
-        let run = try startedRun(workflow.begin(intent: .previewThenQueue, id: UUID()))
+        let run = try startedRun(workflow.begin(id: UUID()))
 
         XCTAssertEqual(workflow.complete(run, outcome: .failed), .failed)
         XCTAssertNil(workflow.activeRun)
@@ -165,65 +147,46 @@ final class BatchPreviewWorkflowTests: XCTestCase {
 
     func testCancellationStaysOwnedUntilTaskFinishesAndDoesNotQueue() throws {
         var workflow = BatchPreviewWorkflow()
-        let run = try startedRun(workflow.begin(intent: .previewThenQueue, id: UUID()))
+        let run = try startedRun(workflow.begin(id: UUID()))
 
         XCTAssertTrue(workflow.requestCancellation())
         XCTAssertTrue(workflow.owns(run))
         XCTAssertFalse(workflow.acceptsUpdates(from: run))
-        XCTAssertEqual(workflow.begin(intent: .previewThenQueue, id: UUID()), .alreadyRunning)
+        XCTAssertEqual(workflow.begin(id: UUID()), .alreadyRunning)
         XCTAssertEqual(workflow.complete(run, outcome: .succeeded), .cancelled)
         XCTAssertNil(workflow.activeRun)
     }
 
     func testTaskCancellationDoesNotQueueWithoutExplicitRequest() throws {
         var workflow = BatchPreviewWorkflow()
-        let run = try startedRun(workflow.begin(intent: .previewThenQueue, id: UUID()))
+        let run = try startedRun(workflow.begin(id: UUID()))
 
         XCTAssertEqual(workflow.complete(run, outcome: .cancelled), .cancelled)
     }
 
-    func testPreviewStartResultProvidesExplicitStatusForEveryDecision() {
-        XCTAssertEqual(
-            BatchPreviewStartResult.started.pluginBatchStatus(archiveCount: 4),
-            "Generating preview for 4 archives…"
-        )
-        XCTAssertEqual(
-            BatchPreviewStartResult.alreadyRunning.pluginBatchStatus(archiveCount: 4),
-            "Another preview is already running. Batch was not queued."
-        )
-        XCTAssertEqual(
-            BatchPreviewStartResult.unavailable.pluginBatchStatus(archiveCount: 4),
-            "Preview could not be started. Batch was not queued."
-        )
-    }
-
     func testPluginBatchLaunchValidationAllowsUnchangedIdleLaunch() {
-        let fixture = launchFixture()
+        let launch = launchFixture()
 
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture), .allowed)
+        XCTAssertEqual(evaluate(launch), .allowed)
     }
 
     func testPluginBatchLaunchValidationRejectsEitherBusyState() {
-        let fixture = launchFixture()
+        let launch = launchFixture()
 
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, running: true), .busy)
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, pluginRunning: true), .busy)
+        XCTAssertEqual(evaluate(launch, running: true), .busy)
+        XCTAssertEqual(evaluate(launch, pluginRunning: true), .busy)
     }
 
     func testPluginBatchLaunchValidationRejectsEveryChangedSetting() {
-        let fixture = launchFixture()
+        let launch = launchFixture()
         let otherProfile = Profile(name: "Other", baseURL: URL(string: "https://other.example")!)
 
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, selectedProfile: otherProfile), .settingsChanged)
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, selectedPluginID: "different"), .settingsChanged)
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, selectedArcids: ["other"]), .settingsChanged)
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, pluginArgText: "different"), .settingsChanged)
-        XCTAssertEqual(evaluate(fixture.launch, fixture: fixture, pluginDelayText: "different"), .settingsChanged)
-        XCTAssertEqual(evaluate(
-            fixture.launch,
-            fixture: fixture,
-            pluginApplyMode: .replaceWithPluginData
-        ), .settingsChanged)
+        XCTAssertEqual(evaluate(launch, selectedProfile: otherProfile), .settingsChanged)
+        XCTAssertEqual(evaluate(launch, selectedPluginID: "different"), .settingsChanged)
+        XCTAssertEqual(evaluate(launch, selectedArcids: ["other"]), .settingsChanged)
+        XCTAssertEqual(evaluate(launch, pluginArgText: "different"), .settingsChanged)
+        XCTAssertEqual(evaluate(launch, pluginDelayText: "different"), .settingsChanged)
+        XCTAssertEqual(evaluate(launch, pluginApplyMode: .replaceWithPluginData), .settingsChanged)
     }
 
     @MainActor
@@ -289,38 +252,14 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         return run
     }
 
-    private typealias LaunchFixture = (
-        launch: PluginBatchLaunch,
-        profile: Profile,
-        pluginID: String,
-        arcids: [String],
-        pluginArgText: String,
-        pluginDelayText: String,
-        pluginApplyMode: PluginApplyMode
-    )
-
-    private func launchFixture() -> LaunchFixture {
-        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
-        let pluginID = "plugin"
-        let arcids = ["a", "b"]
-        let pluginArgText = "argument"
-        let pluginDelayText = "2"
-        let pluginApplyMode = PluginApplyMode.mergeWithExisting
-        return (
-            PluginBatchLaunch(
-                profile: profile,
-                pluginID: pluginID,
-                arcids: arcids,
-                pluginArgText: pluginArgText,
-                pluginDelayText: pluginDelayText,
-                pluginApplyMode: pluginApplyMode
-            ),
-            profile,
-            pluginID,
-            arcids,
-            pluginArgText,
-            pluginDelayText,
-            pluginApplyMode
+    private func launchFixture() -> PluginBatchLaunch {
+        PluginBatchLaunch(
+            profile: Profile(name: "Test", baseURL: URL(string: "https://example.test")!),
+            pluginID: "plugin",
+            arcids: ["a", "b"],
+            pluginArgText: "argument",
+            pluginDelayText: "2",
+            pluginApplyMode: .mergeWithExisting
         )
     }
 
@@ -348,14 +287,12 @@ final class BatchPreviewWorkflowTests: XCTestCase {
             indeterminateCount: indeterminate,
             lastRunStatus: "Paused",
             lastCurrentArchive: "b",
-            lastLiveEvents: ["Processed b"],
-            lastUpdatedAt: Date(timeIntervalSince1970: 1_000)
+            lastLiveEvents: ["Processed b"]
         )
     }
 
     private func evaluate(
         _ launch: PluginBatchLaunch,
-        fixture: LaunchFixture,
         running: Bool = false,
         pluginRunning: Bool = false,
         selectedProfile: Profile? = nil,
@@ -369,12 +306,12 @@ final class BatchPreviewWorkflowTests: XCTestCase {
             launch: launch,
             running: running,
             pluginRunning: pluginRunning,
-            selectedProfile: selectedProfile ?? fixture.profile,
-            selectedPluginID: selectedPluginID ?? fixture.pluginID,
-            selectedArcids: selectedArcids ?? fixture.arcids,
-            pluginArgText: pluginArgText ?? fixture.pluginArgText,
-            pluginDelayText: pluginDelayText ?? fixture.pluginDelayText,
-            pluginApplyMode: pluginApplyMode ?? fixture.pluginApplyMode
+            selectedProfile: selectedProfile ?? launch.profile,
+            selectedPluginID: selectedPluginID ?? launch.pluginID,
+            selectedArcids: selectedArcids ?? launch.arcids,
+            pluginArgText: pluginArgText ?? launch.pluginArgText,
+            pluginDelayText: pluginDelayText ?? launch.pluginDelayText,
+            pluginApplyMode: pluginApplyMode ?? launch.pluginApplyMode
         )
     }
 }
