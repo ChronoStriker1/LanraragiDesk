@@ -113,4 +113,26 @@ final class ProcessRunnerTests: XCTestCase {
 
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
     }
+
+    func testTaskCancellationTerminatesChildPromptly() async throws {
+        let start = Date()
+        let task = Task {
+            try await ProcessRunner.run(
+                executableURL: URL(fileURLWithPath: "/bin/sleep"),
+                arguments: ["8"],
+                timeout: 3
+            )
+        }
+
+        try await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+        }
+
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
 }

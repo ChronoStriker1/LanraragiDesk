@@ -103,6 +103,8 @@ struct ProcessRunner {
         stdin: String? = nil,
         timeout: TimeInterval
     ) async throws -> Result {
+        try Task.checkCancellation()
+
         let process = Process()
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
@@ -172,50 +174,57 @@ struct ProcessRunner {
         }
 
         do {
-            let status = try await withThrowingTaskGroup(of: Int32.self) { group in
-                group.addTask {
-                    try await terminationTask.value
-                }
-                group.addTask {
-                    try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                    let error = RunnerError.timedOut(executableURL.lastPathComponent)
-                    guard completionBox.resume(throwing: error) else {
-                        return try await terminationTask.value
-                    }
-                    await terminateIfNeeded(process)
-                    throw error
-                }
-                if let stdinTask {
+            let status = try await withTaskCancellationHandler {
+                try await withThrowingTaskGroup(of: Int32.self) { group in
                     group.addTask {
-                        do {
-                            try await stdinTask.value
-                        } catch {
-                            // A fast successful child can close its read end before
-                            // Foundation publishes termination. Give that callback a
-                            // brief chance to claim the result before treating EPIPE
-                            // as an independent failure from a still-running child.
-                            if process.isRunning {
-                                try? await Task.sleep(nanoseconds: 50_000_000)
-                            }
-                            guard process.isRunning else {
-                                return try await terminationTask.value
-                            }
-                            guard completionBox.resume(throwing: error) else {
-                                return try await terminationTask.value
-                            }
-                            await terminateIfNeeded(process)
-                            throw error
-                        }
-
-                        // A successful write is not process completion. Keep waiting
-                        // on the same single-assignment process result.
-                        return try await terminationTask.value
+                        try await terminationTask.value
                     }
+                    group.addTask {
+                        try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                        let error = RunnerError.timedOut(executableURL.lastPathComponent)
+                        guard completionBox.resume(throwing: error) else {
+                            return try await terminationTask.value
+                        }
+                        await terminateIfNeeded(process)
+                        throw error
+                    }
+                    if let stdinTask {
+                        group.addTask {
+                            do {
+                                try await stdinTask.value
+                            } catch {
+                                // A fast successful child can close its read end before
+                                // Foundation publishes termination. Give that callback a
+                                // brief chance to claim the result before treating EPIPE
+                                // as an independent failure from a still-running child.
+                                if process.isRunning {
+                                    try? await Task.sleep(nanoseconds: 50_000_000)
+                                }
+                                guard process.isRunning else {
+                                    return try await terminationTask.value
+                                }
+                                guard completionBox.resume(throwing: error) else {
+                                    return try await terminationTask.value
+                                }
+                                await terminateIfNeeded(process)
+                                throw error
+                            }
+
+                            // A successful write is not process completion. Keep waiting
+                            // on the same single-assignment process result.
+                            return try await terminationTask.value
+                        }
+                    }
+                    let result = try await group.next()
+                    group.cancelAll()
+                    terminationTask.cancel()
+                    return result ?? process.terminationStatus
                 }
-                let result = try await group.next()
-                group.cancelAll()
-                terminationTask.cancel()
-                return result ?? process.terminationStatus
+            } onCancel: {
+                completionBox.resume(throwing: CancellationError())
+                if process.isRunning {
+                    process.terminate()
+                }
             }
 
             // Process termination won the race. A simultaneous broken pipe is a
@@ -225,6 +234,11 @@ struct ProcessRunner {
             let stderr = String(decoding: try await stderrTask.value, as: UTF8.self)
             return .init(terminationStatus: status, stdout: stdout, stderr: stderr)
         } catch {
+            if process.isRunning {
+                await Task.detached(priority: .utility) {
+                    await terminateIfNeeded(process)
+                }.value
+            }
             _ = try? await stdinTask?.value
             _ = try? await stdoutTask.value
             _ = try? await stderrTask.value
@@ -282,11 +296,21 @@ struct ProcessRunner {
     private static func terminateIfNeeded(_ process: Process) async {
         guard process.isRunning else { return }
         process.terminate()
-        try? await Task.sleep(nanoseconds: 2_000_000_000)
-        guard process.isRunning else { return }
+        if await waitForExit(process, timeoutNanoseconds: 2_000_000_000) { return }
         process.interrupt()
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        if await waitForExit(process, timeoutNanoseconds: 1_000_000_000) { return }
         guard process.isRunning else { return }
         Darwin.kill(process.processIdentifier, SIGKILL)
+    }
+
+    private static func waitForExit(_ process: Process, timeoutNanoseconds: UInt64) async -> Bool {
+        let step: UInt64 = 50_000_000
+        var waited: UInt64 = 0
+        while process.isRunning, waited < timeoutNanoseconds {
+            let delay = min(step, timeoutNanoseconds - waited)
+            try? await Task.sleep(nanoseconds: delay)
+            waited += delay
+        }
+        return !process.isRunning
     }
 }
