@@ -80,6 +80,11 @@ final class FingerprintStorageTests: XCTestCase {
         }
     }
 
+    func testIndexerConfigDefaultsToNoFallbackThumbnails() {
+        let config = IndexerConfig()
+        XCTAssertTrue(config.noFallbackThumbnails)
+    }
+
     private func withTemporaryDatabase(_ body: (URL) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("LanraragiKitTests-\(UUID().uuidString)", isDirectory: true)

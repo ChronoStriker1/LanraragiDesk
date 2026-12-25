@@ -10,7 +10,7 @@ public struct IndexerConfig: Sendable {
         concurrency: Int = 6,
         resumeFromLastStart: Bool = true,
         skipExisting: Bool = true,
-        noFallbackThumbnails: Bool = false
+        noFallbackThumbnails: Bool = true
     ) {
         self.concurrency = max(1, concurrency)
         self.resumeFromLastStart = resumeFromLastStart

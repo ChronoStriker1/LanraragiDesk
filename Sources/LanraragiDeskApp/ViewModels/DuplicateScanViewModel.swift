@@ -43,6 +43,13 @@ final class DuplicateScanViewModel: ObservableObject {
         case cleared([IndexStore.NotDuplicatePair])
     }
 
+    static let defaultIndexerConfig = IndexerConfig(
+        concurrency: 4,
+        resumeFromLastStart: false,
+        skipExisting: true,
+        noFallbackThumbnails: true
+    )
+
     init(thumbnails: ThumbnailLoader = ThumbnailLoader(), archives: ArchiveLoader = ArchiveLoader()) {
         self.thumbnails = thumbnails
         self.archives = archives
@@ -140,7 +147,7 @@ final class DuplicateScanViewModel: ObservableObject {
                     store: store,
                     baseURL: profile.baseURL,
                     language: profile.language,
-                    config: IndexerConfig(concurrency: 4, resumeFromLastStart: false, skipExisting: true, noFallbackThumbnails: false),
+                    config: Self.defaultIndexerConfig,
                     progress: { [weak self] p in
                         Task { @MainActor in
                             guard let self, self.runID == rid else { return }
