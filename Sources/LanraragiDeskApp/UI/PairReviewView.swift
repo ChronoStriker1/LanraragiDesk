@@ -62,6 +62,7 @@ struct PairReviewView: View {
         }
         .onChange(of: query) { _, _ in selection = nil }
         .onChange(of: matchFilter) { _, _ in selection = nil }
+        .onChange(of: selection) { _, _ in errorText = nil }
         .onChange(of: filteredPairs) { _, new in
             // If the underlying result changes (delete / not-a-match), clear invalid selections.
             if let sel = selection, !new.contains(sel) {
@@ -404,7 +405,7 @@ private struct PairCompareView: View {
     let archives: ArchiveLoader
     let markNotDuplicate: (DuplicateScanResult.Pair) -> Void
     let deleteArchive: (String) async throws -> Void
-    let reportError: (String) -> Void
+    let reportError: (String?) -> Void
     let onCoverUpdated: (String) -> Void
     let goNext: () -> Void
 
@@ -487,6 +488,7 @@ private struct PairCompareView: View {
                         do {
                             try await deleteArchive(arcid)
                             await MainActor.run {
+                                reportError(nil)
                                 // Move forward after destructive actions; the deleted archive is removed from the results list.
                                 goNext()
                             }
@@ -645,6 +647,7 @@ private struct PairCompareView: View {
             onDelete: { deletingArcid in
                 try await deleteArchive(deletingArcid)
                 await MainActor.run {
+                    reportError(nil)
                     isInlineEditorVisible = false
                     activeInlineEditorSide = nil
                     goNext()
@@ -689,6 +692,7 @@ private struct PairCompareView: View {
             }
             coverReloadByArcid[arcid, default: 0] &+= 1
             onCoverUpdated(arcid)
+            reportError(nil)
             pageCoverStatusText = "\(arcid): cover updated to page \(page)."
             appModel.activity.add(.init(kind: .action, title: "Updated archive cover", detail: "\(arcid) • page \(page)"))
         } catch {
