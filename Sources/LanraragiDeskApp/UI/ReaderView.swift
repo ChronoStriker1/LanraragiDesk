@@ -522,17 +522,21 @@ struct ReaderView: View {
         return "\(pageIndex + 1)/\(pages.count)"
     }
 
+    private var autoAdvanceToggleButton: some View {
+        Button {
+            autoAdvanceEnabled.toggle()
+        } label: {
+            Image(systemName: autoAdvanceEnabled ? "clock.badge.checkmark" : "clock")
+                .imageScale(.medium)
+        }
+        .buttonStyle(.borderless)
+        .help("Toggle auto page turn")
+    }
+
     private var autoAdvanceToolbarControl: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
-                Button {
-                    autoAdvanceEnabled.toggle()
-                } label: {
-                    Image(systemName: autoAdvanceEnabled ? "clock.badge.checkmark" : "clock")
-                        .imageScale(.medium)
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle auto page turn")
+                autoAdvanceToggleButton
 
                 Slider(
                     value: $autoAdvanceSeconds,
@@ -548,26 +552,10 @@ struct ReaderView: View {
                     .frame(width: 36, alignment: .trailing)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(.quaternary.opacity(0.3))
-            .clipShape(Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
-            }
-            .frame(width: 164, alignment: .leading)
-            .help("Auto page turn")
+            .frame(width: 148, alignment: .leading)
 
             HStack(spacing: 6) {
-                Button {
-                    autoAdvanceEnabled.toggle()
-                } label: {
-                    Image(systemName: autoAdvanceEnabled ? "clock.badge.checkmark" : "clock")
-                        .imageScale(.medium)
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle auto page turn")
+                autoAdvanceToggleButton
 
                 Menu("\(activeCountdownSeconds)s") {
                     Button("Slower ( +5s )") {
@@ -581,16 +569,16 @@ struct ReaderView: View {
                 .menuStyle(.borderlessButton)
                 .help("Adjust auto page turn delay")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(.quaternary.opacity(0.3))
-            .clipShape(Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
-            }
-            .help("Auto page turn")
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(.quaternary.opacity(0.3))
+        .clipShape(Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45), lineWidth: 1)
+        }
+        .help("Auto page turn")
     }
 
     private func loadArchive() async {
