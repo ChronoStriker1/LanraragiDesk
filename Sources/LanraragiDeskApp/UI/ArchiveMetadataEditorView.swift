@@ -541,12 +541,14 @@ struct ArchiveMetadataEditorView: View {
         defer { isUpdatingCover = false }
 
         do {
-            try await archives.updateThumbnail(profile: profile, arcid: arcid, page: boundedPage)
-            await appModel.thumbnails.invalidate(profile: profile, arcid: arcid)
-            CoverThumbInvalidationStore.shared.invalidate(profileID: profile.id, arcid: arcid)
+            try await appModel.updateArchiveCover(
+                profile: profile,
+                arcid: arcid,
+                page: boundedPage,
+                archives: archives
+            )
 
             coverStatusText = "Cover updated to page \(boundedPage)."
-            appModel.activity.add(.init(kind: .action, title: "Updated archive cover", detail: "\(arcid) • page \(boundedPage)"))
         } catch {
             if Task.isCancelled { return }
             let short = ErrorPresenter.short(error)

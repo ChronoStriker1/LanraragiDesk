@@ -74,7 +74,6 @@ final class CoverThumbInvalidationTests: XCTestCase {
             arcid: "shared-arcid",
             size: CGSize(width: 112, height: 144),
             contentInset: 0,
-            reloadToken: 3,
             revision: 0
         )
         let otherIdentity = makeRequest(profileID: profileB)
@@ -106,7 +105,6 @@ final class CoverThumbInvalidationTests: XCTestCase {
             arcid: arcid,
             size: CGSize(width: 56, height: 72),
             contentInset: 4,
-            reloadToken: 0,
             revision: revision
         )
     }

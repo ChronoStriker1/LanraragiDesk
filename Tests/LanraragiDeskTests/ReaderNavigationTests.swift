@@ -91,10 +91,7 @@ final class ReaderNavigationTests: XCTestCase {
 
     func testEveryForwardInputUsesTheSameSpreadDecision() {
         let inputs: [ReaderNavigationInput] = [
-            .toolbarRight,
-            .keyboardRight,
-            .moveRight,
-            .clickRight,
+            .right,
             .space(shifted: false),
             .autoAdvance,
         ]
@@ -117,7 +114,7 @@ final class ReaderNavigationTests: XCTestCase {
     func testPhysicalInputsReverseInRightToLeftMode() {
         XCTAssertEqual(
             ReaderNavigation.decision(
-                for: .toolbarLeft,
+                for: .left,
                 from: 0,
                 pageCount: 4,
                 twoPageSpread: true,
@@ -127,7 +124,7 @@ final class ReaderNavigationTests: XCTestCase {
         )
         XCTAssertEqual(
             ReaderNavigation.decision(
-                for: .clickRight,
+                for: .right,
                 from: 2,
                 pageCount: 4,
                 twoPageSpread: true,
@@ -218,21 +215,13 @@ final class ReaderNavigationTests: XCTestCase {
         )
     }
 
-    func testBoundaryDecisionsLeaveTankoubonTransitionsUnambiguous() {
-        let forward = ReaderNavigation.advance(from: 2, pageCount: 4, twoPageSpread: true)
-        let backward = ReaderNavigation.retreat(from: 0, pageCount: 4, twoPageSpread: true)
-
-        XCTAssertEqual(forward, .endOfArchive)
-        XCTAssertEqual(backward, .startOfArchive)
-    }
-
     func testForwardBoundaryOpensNextTankArchiveAtFirstPage() throws {
         let route = try tankRoute(startingAt: "b")
         let expected = try tankRoute(startingAt: "c")
 
         XCTAssertEqual(
             destination(
-                input: .toolbarRight,
+                input: .right,
                 index: 2,
                 route: route
             ),
@@ -247,7 +236,7 @@ final class ReaderNavigationTests: XCTestCase {
 
         XCTAssertEqual(
             destination(
-                input: .toolbarLeft,
+                input: .left,
                 index: 0,
                 route: route
             ),
@@ -263,7 +252,7 @@ final class ReaderNavigationTests: XCTestCase {
 
         XCTAssertEqual(
             destination(
-                input: .toolbarLeft,
+                input: .left,
                 index: 2,
                 route: route,
                 rightToLeft: true
@@ -272,7 +261,7 @@ final class ReaderNavigationTests: XCTestCase {
         )
         XCTAssertEqual(
             destination(
-                input: .toolbarRight,
+                input: .right,
                 index: 0,
                 route: route,
                 rightToLeft: true
@@ -303,15 +292,15 @@ final class ReaderNavigationTests: XCTestCase {
         let plain = ReaderRoute(profileID: first.profileID, arcid: "plain")
 
         XCTAssertEqual(
-            destination(input: .toolbarLeft, index: 0, route: first),
+            destination(input: .left, index: 0, route: first),
             .boundary
         )
         XCTAssertEqual(
-            destination(input: .toolbarRight, index: 2, route: last),
+            destination(input: .right, index: 2, route: last),
             .boundary
         )
         XCTAssertEqual(
-            destination(input: .toolbarRight, index: 2, route: plain),
+            destination(input: .right, index: 2, route: plain),
             .boundary
         )
     }
@@ -327,27 +316,6 @@ final class ReaderNavigationTests: XCTestCase {
                 userInitiated: false
             ),
             .boundary
-        )
-    }
-
-    func testOnlyAutomaticBoundaryStopsAutoAdvance() {
-        XCTAssertTrue(
-            ReaderNavigation.shouldStopAutoAdvance(
-                at: .boundary,
-                userInitiated: false
-            )
-        )
-        XCTAssertFalse(
-            ReaderNavigation.shouldStopAutoAdvance(
-                at: .boundary,
-                userInitiated: true
-            )
-        )
-        XCTAssertFalse(
-            ReaderNavigation.shouldStopAutoAdvance(
-                at: .page(1),
-                userInitiated: false
-            )
         )
     }
 

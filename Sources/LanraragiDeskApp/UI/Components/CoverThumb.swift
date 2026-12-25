@@ -12,7 +12,6 @@ struct CoverThumbRequestKey: Hashable, Sendable {
     let pixelWidth: Int
     let pixelHeight: Int
     let contentInset: Int
-    let reloadToken: Int
     let revision: UInt64
 
     init(
@@ -20,19 +19,17 @@ struct CoverThumbRequestKey: Hashable, Sendable {
         arcid: String,
         size: CGSize,
         contentInset: CGFloat,
-        reloadToken: Int,
         revision: UInt64
     ) {
         self.identity = CoverThumbIdentity(profileID: profileID, arcid: arcid)
         self.pixelWidth = Int(size.width)
         self.pixelHeight = Int(size.height)
         self.contentInset = Int(contentInset)
-        self.reloadToken = reloadToken
         self.revision = revision
     }
 
     var cacheKey: String {
-        "\(identity.profileID.uuidString)|\(identity.arcid)|\(pixelWidth)x\(pixelHeight)|inset=\(contentInset)|reload=\(reloadToken)|rev=\(revision)"
+        "\(identity.profileID.uuidString)|\(identity.arcid)|\(pixelWidth)x\(pixelHeight)|inset=\(contentInset)|rev=\(revision)"
     }
 }
 
@@ -163,7 +160,6 @@ struct CoverThumb: View {
     let size: CGSize
     let contentInset: CGFloat
     let showsBorder: Bool
-    let reloadToken: Int
 
     private let invalidationPublisher: AnyPublisher<Void, Never>
     @State private var image: NSImage?
@@ -188,8 +184,7 @@ struct CoverThumb: View {
         thumbnails: ThumbnailLoader,
         size: CGSize = .init(width: 56, height: 72),
         contentInset: CGFloat = 4,
-        showsBorder: Bool = true,
-        reloadToken: Int = 0
+        showsBorder: Bool = true
     ) {
         self.profile = profile
         self.arcid = arcid
@@ -197,7 +192,6 @@ struct CoverThumb: View {
         self.size = size
         self.contentInset = contentInset
         self.showsBorder = showsBorder
-        self.reloadToken = reloadToken
         self.invalidationPublisher = CoverThumbInvalidationStore.shared.publisher(
             for: CoverThumbIdentity(profileID: profile.id, arcid: arcid)
         )
@@ -210,7 +204,6 @@ struct CoverThumb: View {
             arcid: arcid,
             size: size,
             contentInset: contentInset,
-            reloadToken: reloadToken,
             revision: revision
         )
 

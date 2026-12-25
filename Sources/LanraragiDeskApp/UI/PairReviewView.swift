@@ -1,5 +1,4 @@
 import AppKit
-import ImageIO
 import SwiftUI
 import LanraragiKit
 
@@ -46,7 +45,6 @@ struct PairReviewView: View {
     @State private var matchFilter: MatchFilter = .both
     @State private var errorText: String?
     @State private var showMatchLegend: Bool = false
-    @State private var coverReloadByArcid: [String: Int] = [:]
 
     private enum MatchFilter: String, CaseIterable, Hashable {
         case both
@@ -74,7 +72,6 @@ struct PairReviewView: View {
 
             HSplitView {
                 pairList
-                    // Exactly two covers wide, per user request.
                     .frame(width: ReviewLayout.pairListWidth)
 
                 pairDetail
@@ -240,8 +237,6 @@ struct PairReviewView: View {
             profile: profile,
             pair: p,
             thumbnails: thumbnails,
-            coverReloadA: coverReloadToken(for: p.arcidA),
-            coverReloadB: coverReloadToken(for: p.arcidB),
             markNotDuplicate: { pair in
                 let next = nextPair(after: pair)
                 errorText = markNotDuplicate(pair)
@@ -263,10 +258,7 @@ struct PairReviewView: View {
     }
 
     private func orderedPairsForNavigation() -> [DuplicateScanResult.Pair] {
-        var out: [DuplicateScanResult.Pair] = []
-        if matchFilter == .both || matchFilter == .exact { out.append(contentsOf: exactPairs) }
-        if matchFilter == .both || matchFilter == .similar { out.append(contentsOf: similarPairs) }
-        return out
+        exactPairs + similarPairs
     }
 
     private func nextPair(after pair: DuplicateScanResult.Pair, excludingArcid: String? = nil) -> DuplicateScanResult.Pair? {
@@ -293,21 +285,7 @@ struct PairReviewView: View {
             )
         }
 
-        guard let selection else {
-            return AnyView(
-                ContentUnavailableView(
-                    "Select a pair",
-                    systemImage: "rectangle.and.hand.point.up.left",
-                    description: Text("Pick a match on the left to compare side-by-side.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.thinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .debugFrameNumber(3)
-            )
-        }
-
-        guard ordered.contains(selection) else {
+        guard let selection, ordered.contains(selection) else {
             return AnyView(
                 ContentUnavailableView(
                     "Select a pair",
@@ -334,9 +312,6 @@ struct PairReviewView: View {
                 reportError: { msg in
                     errorText = msg
                 },
-                onCoverUpdated: { arcid in
-                    coverReloadByArcid[arcid, default: 0] &+= 1
-                },
                 goNext: { deletedArcid in
                     self.selection = PairReviewNavigation.nextPair(
                         after: p,
@@ -348,18 +323,12 @@ struct PairReviewView: View {
             .debugFrameNumber(3)
         )
     }
-
-    private func coverReloadToken(for arcid: String) -> Int {
-        coverReloadByArcid[arcid, default: 0]
-    }
 }
 
 private struct PairRowView: View {
     let profile: Profile
     let pair: DuplicateScanResult.Pair
     let thumbnails: ThumbnailLoader
-    let coverReloadA: Int
-    let coverReloadB: Int
     let markNotDuplicate: (DuplicateScanResult.Pair) -> Void
 
     var body: some View {
@@ -370,8 +339,7 @@ private struct PairRowView: View {
                 thumbnails: thumbnails,
                 size: ReviewLayout.pairCoverSize,
                 contentInset: 0,
-                showsBorder: false,
-                reloadToken: coverReloadA
+                showsBorder: false
             )
             CoverThumb(
                 profile: profile,
@@ -379,8 +347,7 @@ private struct PairRowView: View {
                 thumbnails: thumbnails,
                 size: ReviewLayout.pairCoverSize,
                 contentInset: 0,
-                showsBorder: false,
-                reloadToken: coverReloadB
+                showsBorder: false
             )
         }
         .frame(width: ReviewLayout.pairListWidth, alignment: .leading)
@@ -432,7 +399,6 @@ private struct PairCompareView: View {
     let markNotDuplicate: (DuplicateScanResult.Pair) -> String?
     let deleteArchive: (String) async throws -> Void
     let reportError: (String?) -> Void
-    let onCoverUpdated: (String) -> Void
     let goNext: (String?) -> Void
 
     private enum InlineEditorSide {
@@ -449,15 +415,13 @@ private struct PairCompareView: View {
     @State private var isDetailsCollapsed: Bool = false
     @State private var pageCoverStatusText: String?
     @State private var coverUpdateInFlightArcids: Set<String> = []
-    @State private var coverReloadByArcid: [String: Int] = [:]
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         GeometryReader { geo in
             let available = geo.size.height
-            // Pre-collapse: allocate most height to the archive panels (5/8), while reserving a
-            // minimum visible pages viewport (7).
+            // Reserve a minimum visible height for the pages viewport.
             let maxTopFromMinPages = max(180, available - ReviewLayout.minPagesViewportHeight - ReviewLayout.topBarSpacingToPages)
             let expandedTop = max(240, min(maxTopFromMinPages, available * 0.82))
             // Collapsed state keeps header + metadata; Tags collapse away.
@@ -474,7 +438,6 @@ private struct PairCompareView: View {
                 }
 
                 topBar(topHeight: topHeight)
-                    // Keep 5 and 8 mirrored in height; overflow scrolls internally.
                     .frame(height: topHeight, alignment: .top)
                     .animation(.snappy(duration: 0.2), value: isDetailsCollapsed)
 
@@ -513,11 +476,9 @@ private struct PairCompareView: View {
                     Task {
                         do {
                             try await deleteArchive(arcid)
-                            await MainActor.run {
-                                reportError(nil)
-                                // Move forward after destructive actions; the deleted archive is removed from the results list.
-                                goNext(arcid)
-                            }
+                            reportError(nil)
+                            // Move forward after destructive actions; the deleted archive is removed from the results list.
+                            goNext(arcid)
                         } catch {
                             reportError("Delete failed: \(error)")
                         }
@@ -532,7 +493,6 @@ private struct PairCompareView: View {
             isDetailsCollapsed = false
             pageCoverStatusText = nil
             coverUpdateInFlightArcids = []
-            coverReloadByArcid = [:]
             isInlineEditorVisible = false
             activeInlineEditorSide = nil
             metaA = nil
@@ -570,7 +530,6 @@ private struct PairCompareView: View {
                     ArchiveComparePanel(
                         profile: profile,
                         arcid: pair.arcidA,
-                        coverReloadToken: coverReloadToken(for: pair.arcidA),
                         meta: metaA,
                         other: metaB,
                         tagRows: tagRows,
@@ -602,7 +561,6 @@ private struct PairCompareView: View {
                     ArchiveComparePanel(
                         profile: profile,
                         arcid: pair.arcidB,
-                        coverReloadToken: coverReloadToken(for: pair.arcidB),
                         meta: metaB,
                         other: metaA,
                         tagRows: tagRows,
@@ -648,10 +606,6 @@ private struct PairCompareView: View {
         openWindow(id: "reader")
     }
 
-    private func coverReloadToken(for arcid: String) -> Int {
-        coverReloadByArcid[arcid, default: 0]
-    }
-
     @ViewBuilder
     private func inlineEditor(for side: InlineEditorSide, topHeight: CGFloat) -> some View {
         let arcid = (side == .left) ? pair.arcidA : pair.arcidB
@@ -665,8 +619,6 @@ private struct PairCompareView: View {
             onSaved: { updated in
                 if updated.arcid == pair.arcidA { metaA = updated }
                 if updated.arcid == pair.arcidB { metaB = updated }
-                coverReloadByArcid[updated.arcid, default: 0] &+= 1
-                onCoverUpdated(updated.arcid)
                 withAnimation(.snappy(duration: 0.18)) {
                     isInlineEditorVisible = false
                 }
@@ -674,12 +626,10 @@ private struct PairCompareView: View {
             },
             onDelete: { deletingArcid in
                 try await deleteArchive(deletingArcid)
-                await MainActor.run {
-                    reportError(nil)
-                    isInlineEditorVisible = false
-                    activeInlineEditorSide = nil
-                    goNext(deletingArcid)
-                }
+                reportError(nil)
+                isInlineEditorVisible = false
+                activeInlineEditorSide = nil
+                goNext(deletingArcid)
             },
             onCancel: {
                 withAnimation(.snappy(duration: 0.18)) {
@@ -710,19 +660,19 @@ private struct PairCompareView: View {
         defer { coverUpdateInFlightArcids.remove(arcid) }
 
         do {
-            try await archives.updateThumbnail(profile: profile, arcid: arcid, page: page)
-            await appModel.thumbnails.invalidate(profile: profile, arcid: arcid)
-            CoverThumbInvalidationStore.shared.invalidate(profileID: profile.id, arcid: arcid)
+            try await appModel.updateArchiveCover(
+                profile: profile,
+                arcid: arcid,
+                page: page,
+                archives: archives
+            )
             if arcid == pair.arcidA {
                 metaA = try? await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
             } else if arcid == pair.arcidB {
                 metaB = try? await archives.metadata(profile: profile, arcid: arcid, forceRefresh: true)
             }
-            coverReloadByArcid[arcid, default: 0] &+= 1
-            onCoverUpdated(arcid)
             reportError(nil)
             pageCoverStatusText = "\(arcid): cover updated to page \(page)."
-            appModel.activity.add(.init(kind: .action, title: "Updated archive cover", detail: "\(arcid) • page \(page)"))
         } catch {
             if Task.isCancelled || ErrorPresenter.isCancellationLike(error) {
                 return
@@ -737,7 +687,6 @@ private struct PairCompareView: View {
 private struct ArchiveComparePanel: View {
     let profile: Profile
     let arcid: String
-    let coverReloadToken: Int
     let meta: ArchiveMetadata?
     let other: ArchiveMetadata?
     let tagRows: [TagCompareGrouper.Row]
@@ -755,7 +704,6 @@ private struct ArchiveComparePanel: View {
             ArchiveSideHeader(
                 profile: profile,
                 arcid: arcid,
-                coverReloadToken: coverReloadToken,
                 meta: meta,
                 thumbnails: thumbnails,
                 onRead: onRead,
@@ -787,7 +735,6 @@ private struct ArchiveComparePanel: View {
 private struct ArchiveSideHeader: View {
     let profile: Profile
     let arcid: String
-    let coverReloadToken: Int
     let meta: ArchiveMetadata?
     let thumbnails: ThumbnailLoader
     let onRead: () -> Void
@@ -798,7 +745,7 @@ private struct ArchiveSideHeader: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             ZStack(alignment: .topTrailing) {
-                CoverThumb(profile: profile, arcid: arcid, thumbnails: thumbnails, size: .init(width: 64, height: 82), reloadToken: coverReloadToken)
+                CoverThumb(profile: profile, arcid: arcid, thumbnails: thumbnails, size: .init(width: 64, height: 82))
                 if meta?.isnew == true {
                     Image(systemName: "sparkles")
                         .font(.caption2)
@@ -924,16 +871,9 @@ private struct ArchiveSideDetails: View {
     }
 
     private func sourceString(from tags: String?) -> String? {
-        // Common conventions: `source:<url>` or `source_url:<url>`.
-        var out: [String] = []
-        out.reserveCapacity(2)
-        for t in TagParsing.tokens(tags) {
-            if t.hasPrefix("source:") {
-                out.append(String(t.dropFirst("source:".count)))
-            } else if t.hasPrefix("source_url:") {
-                out.append(String(t.dropFirst("source_url:".count)))
-            }
-        }
+        guard let tags else { return nil }
+        let out = TagParsing.values(in: tags, namespace: "source")
+            + TagParsing.values(in: tags, namespace: "source_url")
         let uniq = Array(Set(out)).sorted()
         return uniq.isEmpty ? nil : uniq.joined(separator: "\n")
     }
@@ -1076,18 +1016,9 @@ private enum TagCompareGrouper {
         let priority: [String] = ["language", "artist", "parody", "character", "group", "female", "male", "tag", "other"]
         func titleFor(_ key: String) -> String {
             switch key {
-            case "language": return "Language"
-            case "artist": return "Artist"
-            case "female": return "Female"
-            case "male": return "Male"
-            case "parody": return "Parody"
-            case "character": return "Character"
-            case "group": return "Group"
             case "tag": return "Tags"
-            case "uploader": return "Uploader"
             case "date_added": return "Added"
             case "upload_time": return "Uploaded"
-            case "other": return "Other"
             default:
                 return key.prefix(1).uppercased() + key.dropFirst()
             }
@@ -1108,7 +1039,6 @@ private enum TagCompareGrouper {
         for k in ordered {
             let left = Array(a[k] ?? []).sorted()
             let right = Array(b[k] ?? []).sorted()
-            if left.isEmpty, right.isEmpty { continue }
 
             let leftSet = Set(left)
             let rightSet = Set(right)
@@ -1179,26 +1109,6 @@ private struct SyncedPagesGridView: View {
 
     @StateObject private var pagesState = PairPagesState()
     @State private var reloadToken: Int = 0
-
-    init(
-        profile: Profile,
-        arcidA: String,
-        arcidB: String,
-        archives: ArchiveLoader,
-        isSettingCoverA: Bool,
-        isSettingCoverB: Bool,
-        onSetCoverFromPage: @escaping (String, Int) async -> Void,
-        scrollMinY: Binding<CGFloat>
-    ) {
-        self.profile = profile
-        self.arcidA = arcidA
-        self.arcidB = arcidB
-        self.archives = archives
-        self.isSettingCoverA = isSettingCoverA
-        self.isSettingCoverB = isSettingCoverB
-        self.onSetCoverFromPage = onSetCoverFromPage
-        self._scrollMinY = scrollMinY
-    }
 
     var body: some View {
         Group {
@@ -1318,7 +1228,6 @@ private struct SyncedPagesGridView: View {
                 }
             }
         }
-        // Keep the green box at least one tile high even while loading/errors.
         .frame(minHeight: ReviewLayout.minPagesViewportHeight)
         .task(id: "\(arcidA)|\(arcidB)|\(reloadToken)") {
             scrollMinY = 0
@@ -1423,7 +1332,7 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
         }
 
         func attach(to view: NSView) {
-            guard let sv = findScrollView(from: view) else { return }
+            guard let sv = view.enclosingScrollView else { return }
             if scrollView === sv { return }
             scrollView = sv
 
@@ -1448,15 +1357,6 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
             }
         }
 
-        private func findScrollView(from view: NSView) -> NSScrollView? {
-            var v: NSView? = view
-            while let cur = v {
-                if let sv = cur as? NSScrollView { return sv }
-                v = cur.superview
-            }
-            return view.enclosingScrollView
-        }
-
         @objc private func boundsDidChange(_ note: Notification) {
             guard let clip = note.object as? NSClipView else { return }
             updateFromClip(clip)
@@ -1465,14 +1365,8 @@ private struct ScrollOffsetObserver: NSViewRepresentable {
         private func updateFromClip(_ clip: NSClipView) {
             // At top: origin.y == 0. Scrolling down increases origin.y.
             let y = clip.bounds.origin.y
-            // Match previous convention: negative when scrolling down.
+            // Negative when scrolling down.
             onChange(-y)
-        }
-
-        deinit {
-            if let clipView {
-                NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clipView)
-            }
         }
     }
 }
@@ -1644,7 +1538,6 @@ private struct PageThumbTile: View {
         .frame(height: tileHeight)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
-            // Resolution badge at top-right.
             if let resolutionText, image != nil {
                 Text(resolutionText)
                     .font(.caption2)
@@ -1762,5 +1655,3 @@ private struct PageThumbTile: View {
         }
     }
 }
-
-// ImageDownsampler lives in Services/ImageDownsampler.swift

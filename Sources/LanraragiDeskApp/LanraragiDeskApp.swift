@@ -47,13 +47,8 @@ private struct ReaderOpenInLANraragiCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .toolbar) {
             Button("Open in LANraragi") {
-                guard
-                    let route = appModel.activeReaderRoute,
-                    let profile = appModel.profileStore.profiles.first(where: { $0.id == route.profileID }),
-                    let url = profile.readerURL(for: route.arcid)
-                else { return }
-                NSWorkspace.shared.open(url)
-                appModel.activity.add(.init(kind: .action, title: "Opened in LANraragi", detail: route.arcid, component: "Reader"))
+                guard let route = appModel.activeReaderRoute else { return }
+                appModel.openInLANraragi(route: route)
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(appModel.activeReaderRoute == nil)
@@ -62,28 +57,9 @@ private struct ReaderOpenInLANraragiCommands: Commands {
 }
 
 private struct ReaderZoomCommands: Commands {
-    @AppStorage("reader.zoomPercent") private var zoomPercent: Double = 100
-
     var body: some Commands {
         CommandGroup(after: .toolbar) {
-            Menu("Zoom") {
-                Button("Increase") {
-                    zoomPercent = min(200, zoomPercent + 10)
-                }
-                .keyboardShortcut("=", modifiers: [.command])
-
-                Button("Decrease") {
-                    zoomPercent = max(50, zoomPercent - 10)
-                }
-                .keyboardShortcut("-", modifiers: [.command])
-
-                Divider()
-
-                Button("Reset") {
-                    zoomPercent = 100
-                }
-                .keyboardShortcut("0", modifiers: [.command])
-            }
+            ReaderZoomMenu()
         }
     }
 }

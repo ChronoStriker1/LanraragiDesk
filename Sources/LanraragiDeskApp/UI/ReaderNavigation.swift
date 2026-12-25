@@ -9,14 +9,8 @@ enum ReaderNavigationDecision: Equatable {
 }
 
 enum ReaderNavigationInput: Equatable {
-    case toolbarLeft
-    case toolbarRight
-    case clickLeft
-    case clickRight
-    case keyboardLeft
-    case keyboardRight
-    case moveLeft
-    case moveRight
+    case left
+    case right
     case space(shifted: Bool)
     case autoAdvance
 }
@@ -33,13 +27,6 @@ enum ReaderNavigationDestination: Equatable {
 }
 
 enum ReaderNavigation {
-    static func shouldStopAutoAdvance(
-        at destination: ReaderNavigationDestination,
-        userInitiated: Bool
-    ) -> Bool {
-        destination == .boundary && !userInitiated
-    }
-
     static func shouldRunAutoAdvance(
         enabled: Bool,
         pageCount: Int,
@@ -78,8 +65,6 @@ enum ReaderNavigation {
         pageCount: Int,
         twoPageSpread: Bool
     ) -> ReaderNavigationDecision {
-        guard pageCount > 0 else { return .endOfArchive }
-
         let current = normalizedIndex(
             currentIndex,
             pageCount: pageCount,
@@ -100,8 +85,6 @@ enum ReaderNavigation {
         pageCount: Int,
         twoPageSpread: Bool
     ) -> ReaderNavigationDecision {
-        guard pageCount > 0 else { return .startOfArchive }
-
         let current = normalizedIndex(
             currentIndex,
             pageCount: pageCount,
@@ -120,9 +103,9 @@ enum ReaderNavigation {
             return .advance
         case .space(let shifted):
             return shifted ? .retreat : .advance
-        case .toolbarLeft, .clickLeft, .keyboardLeft, .moveLeft:
+        case .left:
             return rightToLeft ? .advance : .retreat
-        case .toolbarRight, .clickRight, .keyboardRight, .moveRight:
+        case .right:
             return rightToLeft ? .retreat : .advance
         }
     }

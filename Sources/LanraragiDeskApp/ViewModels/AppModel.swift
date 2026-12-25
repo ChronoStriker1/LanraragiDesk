@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import LanraragiKit
@@ -25,11 +26,11 @@ final class AppModel: ObservableObject {
     let activity: ActivityStore
     let tagSuggestions: TagSuggestionStore
     let selection: SelectionModel
-    let clients: LANraragiClientProvider
+    let clients = LANraragiClientProvider.shared
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(clientProvider: LANraragiClientProvider = .shared) {
+    init() {
         self.profileStore = ProfileStore()
         self.savedQueryStore = SavedQueryStore()
         self.archives = ArchiveLoader()
@@ -37,7 +38,6 @@ final class AppModel: ObservableObject {
         self.activity = ActivityStore()
         self.tagSuggestions = TagSuggestionStore()
         self.selection = SelectionModel()
-        self.clients = clientProvider
         self.duplicates = DuplicateScanViewModel(thumbnails: thumbnails, archives: archives)
         self.duplicates.activitySink = { [weak self] event in
             self?.activity.add(event)
@@ -129,23 +129,42 @@ final class AppModel: ObservableObject {
         librarySearchRequest = nil
     }
 
-    func setActiveReader(
-        profileID: Profile.ID,
-        arcid: String,
-        tank: TankoubonReaderContext? = nil,
-        startAtLastPage: Bool = false
-    ) {
+    func setActiveReader(profileID: Profile.ID, arcid: String) {
         let trimmed = arcid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        activeReaderRoute = ReaderRoute(
-            profileID: profileID,
-            arcid: trimmed,
-            tank: tank,
-            startAtLastPage: startAtLastPage
-        )
+        activeReaderRoute = ReaderRoute(profileID: profileID, arcid: trimmed)
     }
 
     func setActiveReader(_ route: ReaderRoute) {
         activeReaderRoute = route
+    }
+
+    func openInLANraragi(route: ReaderRoute) {
+        guard
+            let profile = profileStore.profiles.first(where: { $0.id == route.profileID }),
+            let url = profile.readerURL(for: route.arcid)
+        else { return }
+        NSWorkspace.shared.open(url)
+        activity.add(.init(kind: .action, title: "Opened in LANraragi", detail: route.arcid, component: "Reader"))
+    }
+
+    func updateArchiveCover(
+        profile: Profile,
+        arcid: String,
+        page: Int,
+        archives: ArchiveLoader? = nil,
+        activityTitle: String = "Updated archive cover",
+        activityDetail: String? = nil,
+        component: String? = nil
+    ) async throws {
+        try await (archives ?? self.archives).updateThumbnail(profile: profile, arcid: arcid, page: page)
+        await thumbnails.invalidate(profile: profile, arcid: arcid)
+        CoverThumbInvalidationStore.shared.invalidate(profileID: profile.id, arcid: arcid)
+        activity.add(.init(
+            kind: .action,
+            title: activityTitle,
+            detail: activityDetail ?? "\(arcid) • page \(page)",
+            component: component
+        ))
     }
 }

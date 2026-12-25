@@ -13,10 +13,6 @@ struct ProfileEditorView: View {
     @State private var shouldClearAPIKey: Bool = false
     @State private var saveError: String?
 
-    init(mode: ProfileEditorMode) {
-        self.mode = mode
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.title).bold()

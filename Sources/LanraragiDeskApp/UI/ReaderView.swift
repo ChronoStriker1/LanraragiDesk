@@ -52,8 +52,6 @@ struct ReaderView: View {
             }
         }
     }
-    // Reserved for future in-reader UI toggles.
-    // (Toolbar items should remain stable; avoid hiding controls unexpectedly.)
 
     private static let autoAdvanceMinSeconds: Double = 10
     private static let autoAdvanceMaxSeconds: Double = 60
@@ -137,31 +135,14 @@ struct ReaderView: View {
                         }
                     }
 
-                    Menu("Zoom") {
-                        Button("Increase") {
-                            increaseZoom()
-                        }
-                        .keyboardShortcut("=", modifiers: [.command])
-
-                        Button("Decrease") {
-                            decreaseZoom()
-                        }
-                        .keyboardShortcut("-", modifiers: [.command])
-
-                        Divider()
-
-                        Button("Reset") {
-                            resetZoom()
-                        }
-                        .keyboardShortcut("0", modifiers: [.command])
-                    }
+                    ReaderZoomMenu()
 
                     Text("Current zoom: \(Int(zoomPercent.rounded()))%")
 
                     Divider()
 
                     Button("Open in LANraragi") {
-                        openInLANraragi()
+                        appModel.openInLANraragi(route: route)
                     }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                 } label: {
@@ -174,9 +155,9 @@ struct ReaderView: View {
         .onMoveCommand { dir in
             switch dir {
             case .left:
-                performNavigation(.moveLeft, userInitiated: true)
+                performNavigation(.left, userInitiated: true)
             case .right:
-                performNavigation(.moveRight, userInitiated: true)
+                performNavigation(.right, userInitiated: true)
             default:
                 break
             }
@@ -231,12 +212,7 @@ struct ReaderView: View {
         .onChange(of: stampEditor != nil) { _, _ in
             restartAutoAdvance()
         }
-        .onChange(of: autoAdvanceSeconds) { _, newValue in
-            let clamped = min(Self.autoAdvanceMaxSeconds, max(Self.autoAdvanceMinSeconds, newValue))
-            if clamped != newValue {
-                autoAdvanceSeconds = clamped
-                return
-            }
+        .onChange(of: autoAdvanceSeconds) { _, _ in
             restartAutoAdvance()
         }
         .onChange(of: readingDirectionRaw) { _, _ in
@@ -304,17 +280,6 @@ struct ReaderView: View {
         return false
     }
 
-    private var canGoPrevious: Bool {
-        if case .page = ReaderNavigation.retreat(
-            from: pageIndex,
-            pageCount: pages.count,
-            twoPageSpread: twoPageSpread
-        ) {
-            return true
-        }
-        return false
-    }
-
     private var tankIndex: Int? {
         route.tank?.index(of: route.arcid)
     }
@@ -346,12 +311,11 @@ struct ReaderView: View {
         navigationDestination(for: input) != .boundary
     }
 
-    private func openTankArchive(_ arcid: String, startAtLastPage: Bool = false) {
+    private func openTankArchive(_ arcid: String) {
         guard let tank = route.tank,
               let destination = tank.readerRoute(
                   profileID: route.profileID,
-                  startingAt: arcid,
-                  startAtLastPage: startAtLastPage
+                  startingAt: arcid
               ) else { return }
         appModel.setActiveReader(destination)
     }
@@ -439,18 +403,6 @@ struct ReaderView: View {
         countdownRemaining ?? Int(clampedAutoAdvanceSeconds.rounded())
     }
 
-    private var autoAdvanceDisplayedSeconds: Int {
-        autoAdvanceEnabled ? activeCountdownSeconds : Int(clampedAutoAdvanceSeconds.rounded())
-    }
-
-    private var leftToolbarHelp: String {
-        navigationHelp(for: .toolbarLeft)
-    }
-
-    private var rightToolbarHelp: String {
-        navigationHelp(for: .toolbarRight)
-    }
-
     private func navigationHelp(for input: ReaderNavigationInput) -> String {
         let action = ReaderNavigation.action(
             for: input,
@@ -474,25 +426,17 @@ struct ReaderView: View {
         }
     }
 
-    private var canGoLeftFromToolbar: Bool {
-        canNavigate(.toolbarLeft)
-    }
-
-    private var canGoRightFromToolbar: Bool {
-        canNavigate(.toolbarRight)
-    }
-
     private var pageNavigationToolbarControl: some View {
         HStack(spacing: 10) {
             Button {
-                performNavigation(.toolbarLeft, userInitiated: true)
+                performNavigation(.left, userInitiated: true)
             } label: {
                 Image(systemName: "chevron.left")
                     .imageScale(.medium)
             }
             .buttonStyle(.borderless)
-            .disabled(!canGoLeftFromToolbar)
-            .help(leftToolbarHelp)
+            .disabled(!canNavigate(.left))
+            .help(navigationHelp(for: .left))
 
             Text(pageCountText)
                 .font(.callout.monospacedDigit())
@@ -500,14 +444,14 @@ struct ReaderView: View {
                 .frame(width: 58, alignment: .center)
 
             Button {
-                performNavigation(.toolbarRight, userInitiated: true)
+                performNavigation(.right, userInitiated: true)
             } label: {
                 Image(systemName: "chevron.right")
                     .imageScale(.medium)
             }
             .buttonStyle(.borderless)
-            .disabled(!canGoRightFromToolbar)
-            .help(rightToolbarHelp)
+            .disabled(!canNavigate(.right))
+            .help(navigationHelp(for: .right))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
@@ -559,13 +503,13 @@ struct ReaderView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    performNavigation(.clickLeft, userInitiated: true)
+                    performNavigation(.left, userInitiated: true)
                 }
 
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    performNavigation(.clickRight, userInitiated: true)
+                    performNavigation(.right, userInitiated: true)
                 }
         }
         // In add-stamp mode clicks must reach the page image, not turn pages.
@@ -598,7 +542,7 @@ struct ReaderView: View {
                 .frame(width: 84)
                 .controlSize(.small)
 
-                Text("\(autoAdvanceDisplayedSeconds)s")
+                Text("\(activeCountdownSeconds)s")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(width: 36, alignment: .trailing)
@@ -625,7 +569,7 @@ struct ReaderView: View {
                 .buttonStyle(.borderless)
                 .help("Toggle auto page turn")
 
-                Menu("\(autoAdvanceDisplayedSeconds)s") {
+                Menu("\(activeCountdownSeconds)s") {
                     Button("Slower ( +5s )") {
                         autoAdvanceSeconds = min(Self.autoAdvanceMaxSeconds, autoAdvanceSeconds + 5)
                     }
@@ -839,7 +783,6 @@ struct ReaderView: View {
     private func startPrefetch(profile: Profile) {
         prefetchTask?.cancel()
 
-        guard !pages.isEmpty else { return }
         let candidates: [Int] = {
             if twoPageSpread {
                 return [pageIndex + 2, pageIndex + 3, pageIndex - 1]
@@ -852,13 +795,11 @@ struct ReaderView: View {
 
         prefetchTask = Task.detached(priority: .utility) { [pages] in
             await withTaskGroup(of: Void.self) { group in
-                // Prefetch is intentionally light: decode a downsampled image and let ArchiveLoader manage bytes.
                 for idx in indices.prefix(3) {
                     group.addTask {
                         do {
                             let url = pages[idx]
-                            let bytes = try await self.appModel.archives.bytes(profile: profile, url: url)
-                            _ = ImageDownsampler.thumbnail(from: bytes, maxPixelSize: 1800)
+                            _ = try await self.appModel.archives.bytes(profile: profile, url: url)
                         } catch {
                             // Best-effort prefetch; ignore errors.
                         }
@@ -869,7 +810,6 @@ struct ReaderView: View {
     }
 
     private func restartAutoAdvance() {
-        // Any restart resets the current countdown before scheduling a new one.
         timerTask?.cancel()
         timerTask = nil
         countdownRemaining = nil
@@ -880,7 +820,6 @@ struct ReaderView: View {
             isStampEditorOpen: stampEditor != nil
         ) else { return }
 
-        // If we're already at the final page or spread, stop auto-advance.
         guard canGoNext else {
             autoAdvanceEnabled = false
             return
@@ -929,24 +868,16 @@ struct ReaderView: View {
         case .archive(let destination):
             appModel.setActiveReader(destination)
         case .boundary:
-            if autoAdvanceEnabled,
-               ReaderNavigation.shouldStopAutoAdvance(
-                   at: destination,
-                   userInitiated: userInitiated
-               ) {
-                autoAdvanceEnabled = false
-            }
+            break
         }
     }
 
     private func handleKeyDown(_ event: NSEvent) {
-        // Space: next page. Shift-space: previous page.
-        // Esc: close.
         switch event.keyCode {
         case 123: // left arrow
-            performNavigation(.keyboardLeft, userInitiated: true)
+            performNavigation(.left, userInitiated: true)
         case 124: // right arrow
-            performNavigation(.keyboardRight, userInitiated: true)
+            performNavigation(.right, userInitiated: true)
         case 49: // space
             performNavigation(
                 .space(shifted: event.modifierFlags.contains(.shift)),
@@ -988,14 +919,14 @@ struct ReaderView: View {
         guard let profile = currentProfile else { return }
         Task {
             do {
-                try await appModel.archives.updateThumbnail(
-                    profile: profile, arcid: route.arcid, page: pageNumber)
-                await appModel.thumbnails.invalidate(profile: profile, arcid: route.arcid)
-                CoverThumbInvalidationStore.shared.invalidate(
-                    profileID: profile.id, arcid: route.arcid)
-                appModel.activity.add(.init(
-                    kind: .action, title: "Cover updated",
-                    detail: "Page \(pageNumber)", component: "Reader"))
+                try await appModel.updateArchiveCover(
+                    profile: profile,
+                    arcid: route.arcid,
+                    page: pageNumber,
+                    activityTitle: "Cover updated",
+                    activityDetail: "Page \(pageNumber)",
+                    component: "Reader"
+                )
             } catch {
                 appModel.activity.add(.init(
                     kind: .error, title: "Cover update failed",
@@ -1003,14 +934,30 @@ struct ReaderView: View {
             }
         }
     }
+}
 
-    private func openInLANraragi() {
-        guard
-            let profile = currentProfile,
-            let url = profile.readerURL(for: route.arcid)
-        else { return }
-        NSWorkspace.shared.open(url)
-        appModel.activity.add(.init(kind: .action, title: "Opened in LANraragi", detail: route.arcid, component: "Reader"))
+struct ReaderZoomMenu: View {
+    @AppStorage("reader.zoomPercent") private var zoomPercent: Double = 100
+
+    var body: some View {
+        Menu("Zoom") {
+            Button("Increase") {
+                zoomPercent = min(200, zoomPercent + 10)
+            }
+            .keyboardShortcut("=", modifiers: [.command])
+
+            Button("Decrease") {
+                zoomPercent = max(50, zoomPercent - 10)
+            }
+            .keyboardShortcut("-", modifiers: [.command])
+
+            Divider()
+
+            Button("Reset") {
+                zoomPercent = 100
+            }
+            .keyboardShortcut("0", modifiers: [.command])
+        }
     }
 }
 
@@ -1201,7 +1148,6 @@ private struct StampOverlay: View {
     }
 }
 
-/// Sheet for entering/editing stamp text.
 private struct StampEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -1259,8 +1205,6 @@ private struct StampEditorSheet: View {
 }
 
 private struct ReaderPageSidebar: View {
-    @EnvironmentObject private var appModel: AppModel
-
     let profile: Profile
     let arcid: String
     let pages: [URL]
