@@ -6,30 +6,15 @@ struct ThumbnailLoaderFetchOverride: Sendable {
 }
 
 actor ThumbnailLoader {
-    enum ThumbnailError: Error {
-        case missingAPIKey
-    }
-
-    typealias CredentialLoader = @Sendable (UUID) throws -> String?
-
     private let limiter = AsyncLimiter(limit: 4)
 
     private let cache = NSCache<NSString, NSData>()
     private var cacheKeysByProfileID: [UUID: Set<String>] = [:]
     private var inflight = ArchiveLoaderInFlightRegistry<ThumbnailKey, Data>()
-    private var apiKeyByProfileID: [UUID: String?] = [:]
-    private var clientByProfileID: [UUID: LANraragiClient] = [:]
     private let fetchOverride: ThumbnailLoaderFetchOverride?
-    private let credentialLoader: CredentialLoader
 
-    init(
-        fetchOverride: ThumbnailLoaderFetchOverride? = nil,
-        credentialLoader: @escaping CredentialLoader = { profileID in
-            try KeychainService.getString(account: "apiKey.\(profileID.uuidString)")
-        }
-    ) {
+    init(fetchOverride: ThumbnailLoaderFetchOverride? = nil) {
         self.fetchOverride = fetchOverride
-        self.credentialLoader = credentialLoader
         cache.totalCostLimit = 256 * 1024 * 1024 // ~256MB
     }
 
@@ -52,9 +37,9 @@ actor ThumbnailLoader {
                 try await fetchOverride.bytes(profile, arcid)
             }
         } else {
-            let client = try makeClient(profile: profile)
             fetchBytes = {
-                try await client.fetchCoverThumbnailBytes(arcid: arcid)
+                let client = try await LANraragiClientProvider.shared.client(for: profile)
+                return try await client.fetchCoverThumbnailBytes(arcid: arcid)
             }
         }
         let task = Task<Data, Error> {
@@ -85,39 +70,13 @@ actor ThumbnailLoader {
         inflight.cancelAndRemoveValue(for: key)
     }
 
-    /// Drops the cached client, API key, and thumbnail cache for a profile.
+    /// Drops the thumbnail cache and cancels in-flight work for a profile.
     /// Call after the profile's base URL or API key changes.
     func invalidateClient(profileID: UUID) {
-        apiKeyByProfileID[profileID] = nil
-        clientByProfileID[profileID] = nil
         for key in cacheKeysByProfileID.removeValue(forKey: profileID) ?? [] {
             cache.removeObject(forKey: key as NSString)
         }
         inflight.cancelAndRemoveAll { $0.profileID == profileID }
-    }
-
-    func makeClient(profile: Profile) throws -> LANraragiClient {
-        if let cached = clientByProfileID[profile.id] {
-            return cached
-        }
-
-        let apiKeyString: String?
-        if let cached = apiKeyByProfileID[profile.id] {
-            apiKeyString = cached
-        } else {
-            let loaded = try credentialLoader(profile.id)
-            apiKeyString = loaded
-            apiKeyByProfileID[profile.id] = loaded
-        }
-
-        let client = LANraragiClient(configuration: .init(
-            baseURL: profile.baseURL,
-            apiKey: apiKeyString.map(LANraragiAPIKey.init),
-            acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-        ))
-        clientByProfileID[profile.id] = client
-        return client
     }
 }
 

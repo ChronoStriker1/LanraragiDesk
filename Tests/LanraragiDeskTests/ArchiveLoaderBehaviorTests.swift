@@ -113,15 +113,6 @@ final class ArchiveLoaderBehaviorTests: XCTestCase {
         XCTAssertEqual(callCount, 1)
     }
 
-    func testThumbnailLoaderAllowsMissingAPIKey() async throws {
-        let profile = makeProfile()
-        let thumbnailLoader = ThumbnailLoader(credentialLoader: { _ in nil })
-
-        let thumbnailClient = try await thumbnailLoader.makeClient(profile: profile)
-        let cachedThumbnailClient = try await thumbnailLoader.makeClient(profile: profile)
-        XCTAssertTrue(thumbnailClient === cachedThumbnailClient)
-    }
-
     private func makeProfile() -> Profile {
         Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
     }
