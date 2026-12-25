@@ -53,13 +53,7 @@ public struct Tankoubon: Decodable, Sendable, Equatable, Identifiable {
         summary = try? c.decode(String.self, forKey: .summary)
         tags = try? c.decode(String.self, forKey: .tags)
         archives = (try? c.decode([String].self, forKey: .archives)) ?? []
-        if let i = try? c.decode(Int.self, forKey: .progress) {
-            progress = i
-        } else if let s = try? c.decode(String.self, forKey: .progress) {
-            progress = Int(s)
-        } else {
-            progress = nil
-        }
+        progress = LossyInt.decode(from: c, forKey: .progress)
         fullData = try? c.decode([ArchiveMetadata].self, forKey: .full_data)
     }
 }
