@@ -66,6 +66,38 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         XCTAssertEqual(PluginBatchDelayPresentation.seconds(from: "not a number"), 0)
     }
 
+    func testTagBatchResumeStateCarriesPriorErrorsAndProgress() {
+        let arcids = (0..<100).map { "arc-\($0)" }
+        let checkpoint = TagBatchCheckpoint(
+            profileID: UUID(),
+            profileBaseURL: "https://example.test",
+            arcids: arcids,
+            nextIndex: 50,
+            addTagsText: "tag:c",
+            removeTagsText: "",
+            inProgress: true,
+            paused: true,
+            interrupted: false,
+            doneCount: 50,
+            errorCount: 3,
+            lastProgressText: "Paused. Processed 50/100 with 3 errors.",
+            lastCurrentArchive: nil,
+            lastErrors: ["arc-1: HTTP 500", "arc-2: HTTP 500", "arc-3: HTTP 500"],
+            lastLiveEvents: [],
+            lastUpdatedAt: Date(timeIntervalSince1970: 1_000)
+        )
+
+        let state = TagBatchResumeState(checkpoint: checkpoint, existingErrors: [])
+
+        XCTAssertEqual(state.startIndex, 50)
+        XCTAssertEqual(state.initialDone, 50)
+        XCTAssertEqual(state.initialErrors, ["arc-1: HTTP 500", "arc-2: HTTP 500", "arc-3: HTTP 500"])
+        XCTAssertEqual(state.initialErrorCount, 3)
+        XCTAssertEqual(TagBatchResumeState.progressLine(forIndex: 50, total: 100), "Processed 51/100…")
+        XCTAssertEqual(TagBatchResumeState.completionStatus(errorCount: state.initialErrorCount), "Done with 3 errors.")
+        XCTAssertEqual(TagBatchResumeState.completionStatus(errorCount: 0), "Done.")
+    }
+
     func testSuccessfulPreviewThenQueueQueuesExactlyOnce() throws {
         var workflow = BatchPreviewWorkflow()
         let run = try startedRun(workflow.begin(intent: .previewThenQueue, id: UUID()))

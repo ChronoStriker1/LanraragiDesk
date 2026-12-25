@@ -50,14 +50,22 @@ extension BatchView {
         add: [String],
         remove: [String],
         startIndex: Int,
-        resumed: Bool
+        resumed: Bool,
+        initialDone: Int = 0,
+        initialErrors: [String] = [],
+        initialErrorCount: Int = 0
     ) {
+        let startingDone = resumed ? min(max(0, initialDone), arcids.count) : 0
+        let startingErrors = resumed ? initialErrors : []
+        let carriedErrorCount = resumed ? max(initialErrorCount, startingErrors.count) : 0
+        let overflowPriorErrors = max(0, carriedErrorCount - startingErrors.count)
+
         running = true
         batchCancelRequested = false
         batchPauseRequested = false
         batchPaused = false
         batchCurrentArchive = nil
-        errors = []
+        errors = startingErrors
         if !resumed {
             batchLiveEvents = []
         }
@@ -75,15 +83,15 @@ extension BatchView {
             inProgress: true,
             paused: false,
             interrupted: false,
-            doneCount: 0,
-            errorCount: 0,
+            doneCount: startingDone,
+            errorCount: carriedErrorCount,
             progressText: progressText,
             currentArchive: nil
         )
 
         task?.cancel()
         task = Task {
-            var done = 0
+            var done = startingDone
             for index in startIndex..<arcids.count {
                 let arcid = arcids[index]
                 if await MainActor.run(body: { batchCancelRequested || batchPauseRequested }) { break }
@@ -91,7 +99,8 @@ extension BatchView {
                     batchCurrentArchive = displayName(for: arcid)
                 }
 
-                persistTagCheckpointIndexAndUI(nextIndex: index, done: done, total: arcids.count)
+                let currentErrorsBefore = await MainActor.run { errors.count + overflowPriorErrors }
+                persistTagCheckpointIndexAndUI(nextIndex: index, done: done, errorCount: currentErrorsBefore, total: arcids.count)
 
                 do {
                     let outcome = try await TagBatchArchiveUpdater.apply(
@@ -112,9 +121,10 @@ extension BatchView {
                         }
                         done += 1
                         await MainActor.run {
-                            progressText = "Processed \(done)/\(arcids.count)…"
+                            progressText = TagBatchResumeState.progressLine(forIndex: index, total: arcids.count)
                         }
-                        persistTagCheckpointIndexAndUI(nextIndex: index, done: done, total: arcids.count)
+                        let unchangedErrors = await MainActor.run { errors.count + overflowPriorErrors }
+                        persistTagCheckpointIndexAndUI(nextIndex: index, done: done, errorCount: unchangedErrors, total: arcids.count)
                         continue
                     case .updated(let meta, let newTags):
                         await MainActor.run {
@@ -140,9 +150,10 @@ extension BatchView {
 
                 done += 1
                 await MainActor.run {
-                    progressText = "Processed \(index + 1)/\(arcids.count)…"
+                    progressText = TagBatchResumeState.progressLine(forIndex: index, total: arcids.count)
                 }
-                persistTagCheckpointIndexAndUI(nextIndex: index, done: done, total: arcids.count)
+                let currentErrorsAfter = await MainActor.run { errors.count + overflowPriorErrors }
+                persistTagCheckpointIndexAndUI(nextIndex: index, done: done, errorCount: currentErrorsAfter, total: arcids.count)
 
                 if await MainActor.run(body: { batchPauseRequested }) {
                     if let existing = loadTagBatchCheckpoint() {
@@ -155,7 +166,7 @@ extension BatchView {
                         updated.lastProgressText = progressText
                         updated.lastCurrentArchive = batchCurrentArchive
                         updated.doneCount = done
-                        updated.errorCount = errors.count
+                        updated.errorCount = currentErrorsAfter
                         updated.lastErrors = Array(errors.prefix(50))
                         updated.lastLiveEvents = trimmedCheckpointEvents(batchLiveEvents)
                         updated.lastUpdatedAt = Date()
@@ -168,19 +179,18 @@ extension BatchView {
             let cancelledByRequest = await MainActor.run { batchCancelRequested }
             let pausedByRequest = await MainActor.run { batchPauseRequested }
             let wasCancelled = cancelledByRequest || Task.isCancelled
+            let finalErrorCount = await MainActor.run { errors.count + overflowPriorErrors }
 
             await MainActor.run {
                 running = false
                 batchCurrentArchive = nil
                 if pausedByRequest {
-                    progressText = "Paused. Processed \(done)/\(arcids.count) with \(errors.count) errors."
+                    progressText = "Paused. Processed \(done)/\(arcids.count) with \(finalErrorCount) errors."
                     batchPaused = true
                 } else if wasCancelled {
                     progressText = "Cancelled."
-                } else if errors.isEmpty {
-                    progressText = "Done."
                 } else {
-                    progressText = "Done with \(errors.count) errors."
+                    progressText = TagBatchResumeState.completionStatus(errorCount: finalErrorCount)
                 }
                 batchCancelRequested = false
                 batchPauseRequested = false
@@ -194,7 +204,7 @@ extension BatchView {
                     paused: true,
                     interrupted: false,
                     doneCount: done,
-                    errorCount: errors.count,
+                    errorCount: finalErrorCount,
                     progressText: progressText,
                     currentArchive: nil
                 )
@@ -207,7 +217,7 @@ extension BatchView {
                     paused: false,
                     interrupted: false,
                     doneCount: done,
-                    errorCount: errors.count,
+                    errorCount: finalErrorCount,
                     progressText: progressText,
                     currentArchive: nil
                 )
@@ -216,7 +226,7 @@ extension BatchView {
                     refreshResumableTagBatch()
                 }
                 appModel.activity.add(.init(kind: .warning, title: "Batch cancelled"))
-            } else if errors.isEmpty {
+            } else if finalErrorCount == 0 {
                 persistTagCheckpointUI(
                     inProgress: false,
                     paused: false,
@@ -237,7 +247,7 @@ extension BatchView {
                     paused: false,
                     interrupted: false,
                     doneCount: done,
-                    errorCount: errors.count,
+                    errorCount: finalErrorCount,
                     progressText: progressText,
                     currentArchive: nil
                 )
@@ -245,7 +255,7 @@ extension BatchView {
                 await MainActor.run {
                     refreshResumableTagBatch()
                 }
-                appModel.activity.add(.init(kind: .warning, title: "Batch completed with errors", detail: "\(errors.count) errors"))
+                appModel.activity.add(.init(kind: .warning, title: "Batch completed with errors", detail: "\(finalErrorCount) errors"))
             }
         }
     }
@@ -307,14 +317,17 @@ extension BatchView {
             return
         }
 
-        let startIndex = min(max(0, checkpoint.nextIndex), max(0, checkpoint.arcids.count - 1))
+        let resumeState = TagBatchResumeState(checkpoint: checkpoint, existingErrors: errors)
         startTagBatch(
             profile: profile,
             arcids: checkpoint.arcids,
             add: add,
             remove: remove,
-            startIndex: startIndex,
-            resumed: true
+            startIndex: resumeState.startIndex,
+            resumed: true,
+            initialDone: resumeState.initialDone,
+            initialErrors: resumeState.initialErrors,
+            initialErrorCount: resumeState.initialErrorCount
         )
     }
 
@@ -364,7 +377,7 @@ extension BatchView {
     func trimmedCheckpointEvents(_ events: [String]) -> [String] {
         Array(events.prefix(200))
     }
-    func persistTagCheckpointIndexAndUI(nextIndex: Int, done: Int, total: Int) {
+    func persistTagCheckpointIndexAndUI(nextIndex: Int, done: Int, errorCount: Int, total: Int) {
         guard let existing = loadTagBatchCheckpoint() else { return }
         var updated = existing
         updated.nextIndex = nextIndex
@@ -372,7 +385,7 @@ extension BatchView {
         updated.paused = false
         updated.interrupted = false
         updated.doneCount = done
-        updated.errorCount = errors.count
+        updated.errorCount = errorCount
         updated.lastProgressText = progressText
         updated.lastCurrentArchive = batchCurrentArchive
         updated.lastErrors = Array(errors.prefix(50))
@@ -499,5 +512,29 @@ enum TagBatchArchiveUpdater {
         }
 
         return items.joined(separator: ", ")
+    }
+}
+
+struct TagBatchResumeState: Equatable {
+    let startIndex: Int
+    let initialDone: Int
+    let initialErrors: [String]
+    let initialErrorCount: Int
+
+    init(checkpoint: TagBatchCheckpoint, existingErrors: [String]) {
+        let clampedStart = min(max(0, checkpoint.nextIndex), max(0, checkpoint.arcids.count - 1))
+        self.startIndex = clampedStart
+        self.initialDone = clampedStart
+        let restoredErrors = existingErrors.isEmpty ? (checkpoint.lastErrors ?? []) : existingErrors
+        self.initialErrors = restoredErrors
+        self.initialErrorCount = max(checkpoint.errorCount ?? 0, restoredErrors.count)
+    }
+
+    static func progressLine(forIndex index: Int, total: Int) -> String {
+        "Processed \(index + 1)/\(total)…"
+    }
+
+    static func completionStatus(errorCount: Int) -> String {
+        errorCount == 0 ? "Done." : "Done with \(errorCount) errors."
     }
 }
