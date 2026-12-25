@@ -150,6 +150,38 @@ final class NotMatchListPresentationTests: XCTestCase {
         XCTAssertEqual(vm.result?.groups, [])
     }
 
+    func testPruningStaleNotMatchesDoesNotRestorePairRemovedDuringChecks() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DuplicateScanPrune-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("index.sqlite")
+
+        let profile = Profile(name: "Test", baseURL: URL(string: "https://example.test")!)
+        let store = try IndexStore(configuration: .init(url: dbURL))
+        _ = try store.addNotDuplicatePair(profileID: profile.id, arcidA: "stale", arcidB: "kept", createdAt: 100)
+        let userRemoved = try store.addNotDuplicatePair(profileID: profile.id, arcidA: "live-1", arcidB: "live-2", createdAt: 200)
+
+        let gate = ExistsCheckGate()
+        let vm = DuplicateScanViewModel(
+            indexDBURLProvider: { dbURL },
+            archiveExistsCheck: { _, arcid in
+                await gate.check(arcid: arcid)
+            }
+        )
+
+        let refreshTask = Task {
+            await vm.loadAndPruneNotDuplicatePairs(profile: profile)
+        }
+        await gate.waitUntilChecked(count: 4)
+
+        vm.removeNotDuplicatePair(profile: profile, pair: userRemoved)
+        await gate.finish(missing: ["stale"])
+        await refreshTask.value
+
+        XCTAssertEqual(vm.notMatches, [])
+    }
+
     private func results(
         query: String = "",
         sortColumn: NotMatchSortColumn = .created,
@@ -175,5 +207,38 @@ final class NotMatchListPresentationTests: XCTestCase {
             sortColumn: sortColumn,
             ascending: ascending
         )
+    }
+}
+
+private actor ExistsCheckGate {
+    private var pending: [(String, CheckedContinuation<Bool, Never>)] = []
+    private var targetCount: Int?
+    private var readyWaiter: CheckedContinuation<Void, Never>?
+
+    func check(arcid: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            pending.append((arcid, continuation))
+            if let targetCount, pending.count >= targetCount, let waiter = readyWaiter {
+                readyWaiter = nil
+                self.targetCount = nil
+                waiter.resume()
+            }
+        }
+    }
+
+    func waitUntilChecked(count: Int) async {
+        if pending.count >= count { return }
+        targetCount = count
+        await withCheckedContinuation { continuation in
+            readyWaiter = continuation
+        }
+    }
+
+    func finish(missing: Set<String>) {
+        let items = pending
+        pending = []
+        for (arcid, continuation) in items {
+            continuation.resume(returning: !missing.contains(arcid))
+        }
     }
 }

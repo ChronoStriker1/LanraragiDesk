@@ -35,6 +35,7 @@ final class DuplicateScanViewModel: ObservableObject {
     var activitySink: ((ActivityEvent) -> Void)?
 
     private let indexDBURLProvider: () throws -> URL
+    private let archiveExistsCheck: (@Sendable (Profile, String) async throws -> Bool)?
     private var task: Task<Void, Never>?
     private var runID: UUID?
     private var notMatchUndoStack: [NotMatchUndoAction] = []
@@ -54,11 +55,13 @@ final class DuplicateScanViewModel: ObservableObject {
     init(
         thumbnails: ThumbnailLoader = ThumbnailLoader(),
         archives: ArchiveLoader = ArchiveLoader(),
-        indexDBURLProvider: @escaping () throws -> URL = AppPaths.indexDBURL
+        indexDBURLProvider: @escaping () throws -> URL = AppPaths.indexDBURL,
+        archiveExistsCheck: (@Sendable (Profile, String) async throws -> Bool)? = nil
     ) {
         self.thumbnails = thumbnails
         self.archives = archives
         self.indexDBURLProvider = indexDBURLProvider
+        self.archiveExistsCheck = archiveExistsCheck
     }
 
     private func log(_ kind: ActivityEvent.Kind, _ title: String, detail: String? = nil) {
@@ -247,7 +250,7 @@ final class DuplicateScanViewModel: ObservableObject {
         let previousCount = notMatches.count
         let previousMatches = notMatches
         do {
-            let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
             try store.clearNotDuplicatePairs(profileID: profile.id)
         } catch {
             notMatchRefreshError = "Failed to clear exclusions: \(ErrorPresenter.short(error))"
@@ -273,7 +276,7 @@ final class DuplicateScanViewModel: ObservableObject {
         }
 
         do {
-            let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
             var pairs = try store.loadNotDuplicatePairsNewestFirst(profileID: profile.id)
 
             notMatches = pairs
@@ -291,7 +294,7 @@ final class DuplicateScanViewModel: ObservableObject {
                 }
 
                 pairs.removeAll { $0.arcidA == arcid || $0.arcidB == arcid }
-                notMatches = Self.sortNotMatchesForDisplay(pairs)
+                notMatches.removeAll { $0.arcidA == arcid || $0.arcidB == arcid }
                 return matchingPairs.count
             }
 
@@ -307,13 +310,19 @@ final class DuplicateScanViewModel: ObservableObject {
 
             let progress = NotMatchCheckProgress()
             let archives = self.archives
+            let existsCheck = self.archiveExistsCheck
             let existsByArcid: [String: Bool] = try await withThrowingTaskGroup(
                 of: (String, Bool).self,
                 returning: [String: Bool].self
             ) { group in
                 for arcid in uniqueArcids {
                     group.addTask {
-                        let exists = try await archives.archiveExists(profile: profile, arcid: arcid)
+                        let exists: Bool
+                        if let existsCheck {
+                            exists = try await existsCheck(profile, arcid)
+                        } else {
+                            exists = try await archives.archiveExists(profile: profile, arcid: arcid)
+                        }
                         return (arcid, exists)
                     }
                 }
@@ -343,7 +352,7 @@ final class DuplicateScanViewModel: ObservableObject {
 
     func removeNotDuplicatePair(profile: Profile, pair: IndexStore.NotDuplicatePair) {
         do {
-            let store = try IndexStore(configuration: .init(url: AppPaths.indexDBURL()))
+            let store = try IndexStore(configuration: .init(url: try indexDBURLProvider()))
             try store.removeNotDuplicatePair(profileID: profile.id, arcidA: pair.arcidA, arcidB: pair.arcidB)
         } catch {
             notMatchRefreshError = "Failed to remove exclusion: \(ErrorPresenter.short(error))"
