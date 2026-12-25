@@ -91,7 +91,6 @@ actor ArchiveLoader {
 
     private var apiKeyByProfileID: [UUID: String?] = [:]
     private var clientByProfileID: [UUID: LANraragiClient] = [:]
-    private var clientGenerationByProfileID: [UUID: UInt64] = [:]
 
     private var metaCache: [ArchiveLoaderResourceKey: ArchiveMetadata] = [:]
     private var metaInflight = ArchiveLoaderInFlightRegistry<ArchiveLoaderResourceKey, ArchiveMetadata>()
@@ -120,10 +119,9 @@ actor ArchiveLoader {
 
     func metadata(profile: Profile, arcid: String, forceRefresh: Bool = false) async throws -> ArchiveMetadata {
         let key = ArchiveLoaderResourceKey(profileID: profile.id, resource: arcid)
-        let generation = clientGeneration(for: profile.id)
         if !forceRefresh {
             if let metadata = metaCache[key] { return metadata }
-            if let operation = metaInflight[key], operation.generation == generation {
+            if let operation = metaInflight[key] {
                 return try await operation.task.value
             }
         }
@@ -160,27 +158,16 @@ actor ArchiveLoader {
         // operation. Existing waiters can still receive its result, but only the
         // replacement is allowed to publish into the cache. The last known-good
         // cached value remains available until that replacement succeeds.
-        let operation = metaInflight.insert(task, for: key, generation: generation)
+        let operation = metaInflight.insert(task, for: key)
 
         do {
             let metadata = try await task.value
-            if clientGeneration(for: profile.id) == generation,
-               metaInflight.removeValue(
-                   for: key,
-                   ownedBy: operation.id,
-                   generation: generation
-               ) {
+            if metaInflight.removeValue(for: key, ownedBy: operation.id) {
                 metaCache[key] = metadata
             }
             return metadata
         } catch {
-            if clientGeneration(for: profile.id) == generation {
-                metaInflight.removeValue(
-                    for: key,
-                    ownedBy: operation.id,
-                    generation: generation
-                )
-            }
+            metaInflight.removeValue(for: key, ownedBy: operation.id)
             throw error
         }
     }
@@ -261,9 +248,8 @@ actor ArchiveLoader {
     }
     func pageURLs(profile: Profile, arcid: String) async throws -> [URL] {
         let key = ArchiveLoaderResourceKey(profileID: profile.id, resource: arcid)
-        let generation = clientGeneration(for: profile.id)
         if let pages = pagesCache[key] { return pages }
-        if let operation = pagesInflight[key], operation.generation == generation {
+        if let operation = pagesInflight[key] {
             return try await operation.task.value
         }
 
@@ -308,29 +294,18 @@ actor ArchiveLoader {
             }
         }
 
-        let operation = pagesInflight.insert(task, for: key, generation: generation)
+        let operation = pagesInflight.insert(task, for: key)
 
         do {
             let pages = try await task.value
-            if clientGeneration(for: profile.id) == generation,
-               pagesInflight.removeValue(
-                   for: key,
-                   ownedBy: operation.id,
-                   generation: generation
-               ) {
+            if pagesInflight.removeValue(for: key, ownedBy: operation.id) {
                 // Even a single-page result is verified here: the request task has
                 // already completed the initial + forced listing path above.
                 pagesCache[key] = pages
             }
             return pages
         } catch {
-            if clientGeneration(for: profile.id) == generation {
-                pagesInflight.removeValue(
-                    for: key,
-                    ownedBy: operation.id,
-                    generation: generation
-                )
-            }
+            pagesInflight.removeValue(for: key, ownedBy: operation.id)
             throw error
         }
     }
@@ -339,12 +314,11 @@ actor ArchiveLoader {
         let cacheKeyString = "\(profile.id.uuidString)/\(url.absoluteString)"
         let cacheKey = cacheKeyString as NSString
         let key = ArchiveLoaderResourceKey(profileID: profile.id, resource: url.absoluteString)
-        let generation = clientGeneration(for: profile.id)
         if let b = bytesCache.object(forKey: cacheKey) {
             return Data(referencing: b)
         }
 
-        if let operation = bytesInflight[key], operation.generation == generation {
+        if let operation = bytesInflight[key] {
             return try await operation.task.value
         }
 
@@ -365,29 +339,18 @@ actor ArchiveLoader {
             }
         }
 
-        let operation = bytesInflight.insert(task, for: key, generation: generation)
+        let operation = bytesInflight.insert(task, for: key)
 
         do {
             let data = try await task.value
-            if clientGeneration(for: profile.id) == generation,
-               bytesInflight.removeValue(
-                   for: key,
-                   ownedBy: operation.id,
-                   generation: generation
-               ),
+            if bytesInflight.removeValue(for: key, ownedBy: operation.id),
                data.count <= maxCachedBytes {
                 bytesCache.setObject(data as NSData, forKey: cacheKey, cost: data.count)
                 bytesCacheKeysByProfileID[profile.id, default: []].insert(cacheKeyString)
             }
             return data
         } catch {
-            if clientGeneration(for: profile.id) == generation {
-                bytesInflight.removeValue(
-                    for: key,
-                    ownedBy: operation.id,
-                    generation: generation
-                )
-            }
+            bytesInflight.removeValue(for: key, ownedBy: operation.id)
             throw error
         }
     }
@@ -504,7 +467,6 @@ actor ArchiveLoader {
     /// Drops the cached client, API key, and all derived caches for a profile.
     /// Call after the profile's base URL or API key changes.
     func invalidateClient(profileID: UUID) {
-        clientGenerationByProfileID[profileID] = clientGeneration(for: profileID) &+ 1
         apiKeyByProfileID[profileID] = nil
         clientByProfileID[profileID] = nil
         metaCache = metaCache.filter { $0.key.profileID != profileID }
@@ -528,10 +490,6 @@ actor ArchiveLoader {
         let key = ArchiveLoaderResourceKey(profileID: profileID, resource: arcid)
         metaCache[key] = nil
         metaInflight.cancelAndRemoveValue(for: key)
-    }
-
-    private func clientGeneration(for profileID: UUID) -> UInt64 {
-        clientGenerationByProfileID[profileID, default: 0]
     }
 
     func makeClient(profile: Profile) throws -> LANraragiClient {
