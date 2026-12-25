@@ -159,4 +159,15 @@ final class LibraryListRowsCacheTests: XCTestCase {
 
         XCTAssertEqual(cache.rows.map(\.arcid), ["b", "c", "a"])
     }
+
+    func testLibraryCardPresentationDistinguishesEmptyTitleFromLoadFailure() {
+        let untitled = LibraryCardMetadataPresentation.loaded(ArchiveMetadata(arcid: "abc123", title: "   "))
+        XCTAssertEqual(untitled, .init(title: "Untitled", errorText: nil))
+
+        let failed = LibraryCardMetadataPresentation.failed(
+            arcid: "abc123",
+            error: LANraragiError.httpStatus(503, body: nil)
+        )
+        XCTAssertEqual(failed, .init(title: "abc123", errorText: "Metadata failed: HTTP 503"))
+    }
 }

@@ -1194,6 +1194,22 @@ struct LibraryListRow: Identifiable, Hashable {
     }
 }
 
+enum LibraryCardMetadataPresentation: Equatable {
+    struct Display: Equatable {
+        let title: String
+        let errorText: String?
+    }
+
+    static func loaded(_ meta: ArchiveMetadata) -> Display {
+        let trimmed = meta.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return Display(title: trimmed.isEmpty ? "Untitled" : trimmed, errorText: nil)
+    }
+
+    static func failed(arcid: String, error: Error) -> Display {
+        Display(title: arcid, errorText: "Metadata failed: \(ErrorPresenter.short(error))")
+    }
+}
+
 private struct LibraryCard: View {
     static let outerCardWidth: CGFloat = 196
     private static let outerCardHeight: CGFloat = 300
@@ -1210,6 +1226,7 @@ private struct LibraryCard: View {
 
     @State private var meta: ArchiveMetadata?
     @State private var title: String = "Loading…"
+    @State private var metadataError: String?
     @State private var showDetails: Bool = false
     @State private var hoveringCover: Bool = false
     @State private var hoveringPopover: Bool = false
@@ -1275,14 +1292,21 @@ private struct LibraryCard: View {
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(nil)
-                let artistLine = ArchiveMetaHelpers.artists(meta).joined(separator: ", ")
-                let groupLine = ArchiveMetaHelpers.groups(meta).joined(separator: ", ")
-                let secondaryLine: String? = artistLine.isEmpty ? (groupLine.isEmpty ? nil : groupLine) : artistLine
-                if let secondaryLine {
-                    Text(secondaryLine)
+                if let metadataError {
+                    Text(metadataError)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
+                        .foregroundStyle(.red.opacity(0.9))
+                        .lineLimit(2)
+                } else {
+                    let artistLine = ArchiveMetaHelpers.artists(meta).joined(separator: ", ")
+                    let groupLine = ArchiveMetaHelpers.groups(meta).joined(separator: ", ")
+                    let secondaryLine: String? = artistLine.isEmpty ? (groupLine.isEmpty ? nil : groupLine) : artistLine
+                    if let secondaryLine {
+                        Text(secondaryLine)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1317,13 +1341,20 @@ private struct LibraryCard: View {
         }
         .help("Open reader")
         .task(id: "\(arcid)#\(metadataEpoch)") {
+            metadataError = nil
             do {
                 let meta = try await appModel.archives.metadata(profile: profile, arcid: arcid)
-                let t = meta.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                title = t.isEmpty ? "Untitled" : t
+                let resolved = LibraryCardMetadataPresentation.loaded(meta)
+                title = resolved.title
+                metadataError = resolved.errorText
                 self.meta = meta
             } catch {
-                title = "Untitled"
+                if Task.isCancelled || ErrorPresenter.isCancellationLike(error) {
+                    return
+                }
+                let resolved = LibraryCardMetadataPresentation.failed(arcid: arcid, error: error)
+                title = resolved.title
+                metadataError = resolved.errorText
                 self.meta = nil
             }
         }
