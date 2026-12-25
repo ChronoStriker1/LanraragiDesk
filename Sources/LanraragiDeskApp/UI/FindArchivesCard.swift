@@ -315,7 +315,7 @@ struct FindArchivesCard: View {
     private func loadCategories() async {
         do {
             categoriesError = nil
-            let client = try makeClient()
+            let client = try await appModel.clients.client(for: profile)
             let resp = try await client.listCategories()
             if Task.isCancelled { return }
             categories = LibraryViewModel.cleanAndSortCategories(resp)
@@ -333,7 +333,7 @@ struct FindArchivesCard: View {
         var start = 0
 
         do {
-            let client = try makeClient()
+            let client = try await appModel.clients.client(for: profile)
             while true {
                 if Task.isCancelled { return }
                 let resp = try await client.search(
@@ -358,16 +358,6 @@ struct FindArchivesCard: View {
             if Task.isCancelled { return }
             searchStatus = .failed(ErrorPresenter.short(error))
         }
-    }
-
-    private func makeClient() throws -> LANraragiClient {
-        let apiKey = try APIKeyCredential.load(profileID: profile.id)
-        return LANraragiClient(configuration: .init(
-            baseURL: profile.baseURL,
-            apiKey: apiKey,
-            acceptLanguage: profile.language,
-            maxConnectionsPerHost: AppSettings.maxConnectionsPerHost()
-        ))
     }
 }
 
