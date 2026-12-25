@@ -75,6 +75,38 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         XCTAssertEqual(PluginBatchDelayPresentation.stepNanoseconds(remainingSeconds: 0.05), 50_000_000)
     }
 
+    @MainActor
+    func testPauseBetweenPluginRunsStopsPromptlyWhenPauseRequested() async {
+        let runState = BatchRunState.shared
+        let priorCancel = runState.pluginCancelRequested
+        let priorPause = runState.pluginPauseRequested
+        let priorStatus = runState.pluginRunStatus
+        defer {
+            runState.pluginCancelRequested = priorCancel
+            runState.pluginPauseRequested = priorPause
+            runState.pluginRunStatus = priorStatus
+        }
+
+        runState.pluginCancelRequested = false
+        runState.pluginPauseRequested = true
+        runState.pluginRunStatus = "Pausing after current archive finishes…"
+
+        let view = BatchView()
+        let start = Date()
+        let stopped = await view.pauseBetweenPluginRuns(
+            seconds: 600,
+            done: 1,
+            total: 2,
+            ok: 1,
+            fail: 0,
+            indeterminate: 0
+        )
+
+        XCTAssertTrue(stopped)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+        XCTAssertEqual(runState.pluginRunStatus, "Pausing after current archive finishes…")
+    }
+
     func testTagBatchResumeStateCarriesPriorErrorsAndProgress() {
         let arcids = (0..<100).map { "arc-\($0)" }
         let checkpoint = TagBatchCheckpoint(

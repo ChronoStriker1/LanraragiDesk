@@ -739,7 +739,7 @@ extension BatchView {
         var remainingSeconds = seconds
 
         while remainingSeconds > 0 {
-            let shouldStop = await MainActor.run { pluginCancelRequested }
+            let shouldStop = await MainActor.run { pluginCancelRequested || pluginPauseRequested }
             if shouldStop || Task.isCancelled {
                 return true
             }
@@ -749,12 +749,19 @@ extension BatchView {
             try? await Task.sleep(nanoseconds: step)
             remainingSeconds = max(0, remainingSeconds - Double(step) / 1_000_000_000)
 
-            await MainActor.run {
+            let stoppedDuringSlice = await MainActor.run {
+                if pluginCancelRequested || pluginPauseRequested {
+                    return true
+                }
                 pluginRunStatus = "Processed \(done)/\(total) • Success \(ok) • Failed \(fail) • Indeterminate \(indeterminate) • Waiting \(delayDisplay(remainingSeconds))s…"
+                return false
+            }
+            if stoppedDuringSlice || Task.isCancelled {
+                return true
             }
         }
 
-        return await MainActor.run { pluginCancelRequested }
+        return await MainActor.run { pluginCancelRequested || pluginPauseRequested }
     }
 
     func applyPluginPatch(
