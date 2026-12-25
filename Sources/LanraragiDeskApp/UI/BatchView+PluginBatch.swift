@@ -735,24 +735,20 @@ extension BatchView {
         fail: Int,
         indeterminate: Int
     ) async -> Bool {
-        guard seconds > 0 else { return false }
-        let sliceNanos: UInt64 = 200_000_000
-        let totalNanos = UInt64((seconds * 1_000_000_000).rounded())
-        var elapsedNanos: UInt64 = 0
+        guard seconds.isFinite, seconds > 0 else { return false }
+        var remainingSeconds = seconds
 
-        while elapsedNanos < totalNanos {
+        while remainingSeconds > 0 {
             let shouldStop = await MainActor.run { pluginCancelRequested }
             if shouldStop || Task.isCancelled {
                 return true
             }
 
-            let remaining = totalNanos - elapsedNanos
-            let step = min(sliceNanos, remaining)
+            let step = PluginBatchDelayPresentation.stepNanoseconds(remainingSeconds: remainingSeconds)
+            guard step > 0 else { break }
             try? await Task.sleep(nanoseconds: step)
-            elapsedNanos += step
+            remainingSeconds = max(0, remainingSeconds - Double(step) / 1_000_000_000)
 
-            let elapsedSeconds = Double(elapsedNanos) / 1_000_000_000
-            let remainingSeconds = max(0, seconds - elapsedSeconds)
             await MainActor.run {
                 pluginRunStatus = "Processed \(done)/\(total) • Success \(ok) • Failed \(fail) • Indeterminate \(indeterminate) • Waiting \(delayDisplay(remainingSeconds))s…"
             }

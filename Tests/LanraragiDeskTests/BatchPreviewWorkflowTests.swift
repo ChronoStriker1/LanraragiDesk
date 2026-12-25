@@ -66,6 +66,15 @@ final class BatchPreviewWorkflowTests: XCTestCase {
         XCTAssertEqual(PluginBatchDelayPresentation.seconds(from: "not a number"), 0)
     }
 
+    func testPluginBatchDelayFormattingAndSleepStepHandleHugeFiniteValuesWithoutTrapping() {
+        let huge = PluginBatchDelayPresentation.seconds(from: "1e19")
+        XCTAssertEqual(huge, 1e19)
+        XCTAssertFalse(PluginBatchDelayPresentation.display(huge).isEmpty)
+        XCTAssertTrue(PluginBatchDelayPresentation.resumeText(delayText: "1e19").hasPrefix("Resume will use a "))
+        XCTAssertEqual(PluginBatchDelayPresentation.stepNanoseconds(remainingSeconds: huge), 200_000_000)
+        XCTAssertEqual(PluginBatchDelayPresentation.stepNanoseconds(remainingSeconds: 0.05), 50_000_000)
+    }
+
     func testTagBatchResumeStateCarriesPriorErrorsAndProgress() {
         let arcids = (0..<100).map { "arc-\($0)" }
         let checkpoint = TagBatchCheckpoint(

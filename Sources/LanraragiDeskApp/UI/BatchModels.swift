@@ -75,10 +75,20 @@ enum PluginBatchDelayPresentation {
     }
 
     static func display(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0" }
         if seconds.rounded() == seconds {
-            return String(Int(seconds))
+            if let exact = Int(exactly: seconds) {
+                return String(exact)
+            }
+            return String(format: "%.0f", seconds)
         }
         return String(format: "%.2f", seconds)
+    }
+
+    static func stepNanoseconds(remainingSeconds: Double, maxSliceSeconds: Double = 0.2) -> UInt64 {
+        guard remainingSeconds.isFinite, remainingSeconds > 0 else { return 0 }
+        let slice = max(0, min(maxSliceSeconds, remainingSeconds))
+        return UInt64((slice * 1_000_000_000).rounded())
     }
 
     static func resumeText(delayText: String) -> String {
