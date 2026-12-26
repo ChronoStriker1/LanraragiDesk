@@ -3,6 +3,7 @@ import SwiftUI
 import LanraragiKit
 
 struct ReaderView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.dismiss) private var dismiss
 
@@ -93,7 +94,7 @@ struct ReaderView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(KeyDownCatcher { handleKeyDown($0) }.frame(width: 0, height: 0))
             }
-            .animation(.easeInOut(duration: 0.2), value: sidebarVisible)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: sidebarVisible)
         }
         .navigationTitle("")
         .toolbar {
@@ -115,6 +116,7 @@ struct ReaderView: View {
                         .foregroundStyle(sidebarVisible ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(sidebarVisible ? "Hide page filmstrip" : "Show page filmstrip")
                 .help(sidebarVisible ? "Hide page filmstrip" : "Show page filmstrip")
                 .disabled(pages.isEmpty)
             }
@@ -149,6 +151,7 @@ struct ReaderView: View {
                     Image(systemName: "rectangle.3.group")
                         .imageScale(.medium)
                 }
+                .accessibilityLabel("Reader view options")
                 .help("Reader view options")
             }
         }
@@ -436,6 +439,7 @@ struct ReaderView: View {
             }
             .buttonStyle(.borderless)
             .disabled(!canNavigate(.left))
+            .accessibilityLabel(navigationHelp(for: .left))
             .help(navigationHelp(for: .left))
 
             Text(pageCountText)
@@ -451,6 +455,7 @@ struct ReaderView: View {
             }
             .buttonStyle(.borderless)
             .disabled(!canNavigate(.right))
+            .accessibilityLabel(navigationHelp(for: .right))
             .help(navigationHelp(for: .right))
         }
         .padding(.horizontal, 10)
@@ -530,6 +535,7 @@ struct ReaderView: View {
                 .imageScale(.medium)
         }
         .buttonStyle(.borderless)
+        .accessibilityLabel("Toggle auto page turn")
         .help("Toggle auto page turn")
     }
 
@@ -1193,6 +1199,7 @@ private struct StampEditorSheet: View {
 }
 
 private struct ReaderPageSidebar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let profile: Profile
     let arcid: String
     let pages: [URL]
@@ -1238,7 +1245,7 @@ private struct ReaderPageSidebar: View {
                 }
                 .scrollIndicators(.visible)
                 .onChange(of: currentIndex) { _, newIdx in
-                    withAnimation { proxy.scrollTo(newIdx, anchor: .center) }
+                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(newIdx, anchor: .center) }
                 }
                 .onAppear { proxy.scrollTo(currentIndex, anchor: .center) }
             }

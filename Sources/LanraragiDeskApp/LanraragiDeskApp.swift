@@ -27,6 +27,13 @@ struct LanraragiDeskApp: App {
             ReaderOpenInLANraragiCommands(appModel: appModel)
         }
 
+        Settings {
+            SettingsView()
+                .environmentObject(appModel)
+                .padding()
+                .frame(width: 740, height: 600)
+        }
+
         Window("Reader", id: "reader") {
             if let route = appModel.activeReaderRoute {
                 ReaderView(route: route)

@@ -53,17 +53,6 @@ struct SettingsView: View {
 
     private var settingsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Settings")
-                    .font(.title2)
-                    .bold()
-                Text("Customize reading behavior and app defaults.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Divider()
-
             GroupBox("Sidebar") {
                 VStack(alignment: .leading, spacing: 10) {
                     Toggle("Show Statistics page", isOn: $showStatisticsPage)
@@ -215,9 +204,7 @@ struct SettingsView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(18)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 4)
     }
 
     private func refreshTagStats() async {

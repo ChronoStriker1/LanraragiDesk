@@ -21,6 +21,11 @@ final class LibrarySearchFieldControl: ObservableObject {
         textField?.stringValue ?? fallback
     }
 
+    func focus() {
+        guard let textField else { return }
+        textField.window?.makeFirstResponder(textField)
+    }
+
     func resignFocus() {
         guard let textField, textField.currentEditor() != nil else { return }
         _ = textField.window?.makeFirstResponder(nil)
@@ -160,6 +165,8 @@ struct LibraryView: View {
 
     let profile: Profile
 
+    let isActive: Bool
+    @State private var showTips = false
     @AppStorage("thumbs.cropToFill") private var cropThumbsToFill: Bool = false
 
     @StateObject private var vm = LibraryViewModel()
@@ -216,18 +223,6 @@ struct LibraryView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
 
-            MainPageCarouselsView(
-                profile: profile,
-                onArchiveSaved: { updated in
-                    storeListMetadata(updated, for: updated.arcid)
-                    metadataEpoch &+= 1
-                },
-                onArchiveDeleted: { _ in
-                    refreshLibrary()
-                }
-            )
-            .environmentObject(appModel)
-
             if let err = vm.errorText {
                 Text("Error: \(err)")
                     .font(.callout)
@@ -236,8 +231,49 @@ struct LibraryView: View {
             }
 
             results
+                .overlay {
+                    if vm.arcids.isEmpty && !vm.isLoading && vm.errorText == nil {
+                        ContentUnavailableView("No Archives Found", systemImage: "books.vertical", description: Text("Try another search or adjust the library filters."))
+                    }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .toolbar {
+            if isActive {
+                ToolbarItem {
+                    Picker("Library layout", selection: $vm.layout) {
+                        Text("Grid").tag(LibraryViewModel.Layout.grid)
+                        Text("List").tag(LibraryViewModel.Layout.list)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 140)
+                }
+                ToolbarItem {
+                    LibrarySearchTextField(
+                        text: $queryDraft,
+                        control: searchFieldControl,
+                        onSubmit: handleSearchSubmit
+                    )
+                    .frame(height: 24)
+                    .accessibilityLabel("Search")
+                    .onChange(of: queryDraft) { _, _ in queueSuggestionRefresh() }
+                    .frame(minWidth: 180, idealWidth: 340, maxWidth: 480)
+                }
+                ToolbarItemGroup {
+                    Button("Search", systemImage: "magnifyingglass") {
+                        handleSearchSubmit(searchFieldControl.currentText(fallback: queryDraft))
+                    }
+                    .help("Search Library")
+                    Button("Clear Search", systemImage: "xmark.circle") {
+                        queryDraft = ""
+                        vm.query = ""
+                        refreshLibrary()
+                    }
+                    .disabled(queryDraft.isEmpty && vm.query.isEmpty)
+                }
+            }
+        }
         .sheet(item: $editingMeta) { route in
             ArchiveMetadataEditorView(
                 profile: profile,
@@ -342,24 +378,12 @@ struct LibraryView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                Text("Library")
-                    .font(.title2)
-                    .bold()
-
-                Spacer()
-
-                Picker("", selection: $vm.layout) {
-                    Text("Grid").tag(LibraryViewModel.Layout.grid)
-                    Text("List").tag(LibraryViewModel.Layout.list)
+            HStack(spacing: 12) {
+                Button("Filters", systemImage: filtersExpanded || vm.newOnly || vm.untaggedOnly || !vm.categoryID.isEmpty ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+                    filtersExpanded.toggle()
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 140)
-
-                Toggle("Crop Covers", isOn: $cropThumbsToFill)
-                    .toggleStyle(.checkbox)
-                    .font(.callout)
-
+                .labelStyle(.titleAndIcon)
+                .accessibilityValue(filtersExpanded ? "Expanded" : "Collapsed")
                 if vm.layout == .grid {
                     Picker("Sort", selection: $vm.sort) {
                         ForEach(LibraryViewModel.Sort.allCases) { s in
@@ -369,156 +393,117 @@ struct LibraryView: View {
                     .frame(width: 170)
                 }
 
-                Text("\(appModel.selection.count) selected")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
+                Spacer()
+                Button("Search Help", systemImage: "questionmark.circle") { showTips.toggle() }
+                    .help("Search syntax")
+                    .popover(isPresented: $showTips) {
+                        Text("Separate terms with commas. Use -tag to exclude a tag or artist:*mura* to match part of a name.")
+                            .frame(width: 260)
+                            .padding()
+                    }
+                Button("Request Timings", systemImage: "stopwatch") { requestTimingsExpanded.toggle() }
+                    .help("Request timings")
+                    .popover(isPresented: $requestTimingsExpanded) {
+                        requestTimingDetails.frame(width: 420).padding()
+                    }
+                Button("Find", systemImage: "text.magnifyingglass") { searchFieldControl.focus() }
+                    .help("Focus search")
+                    .keyboardShortcut("f")
+                    .disabled(!isActive)
                 Button(vm.isLoadingAll ? "Selecting…" : "Select All Results") {
                     Task { await selectAllResults() }
                 }
                 .disabled(vm.isLoading || vm.isLoadingAll || vm.arcids.isEmpty)
-
-                Button("Add to Tankoubon…") {
-                    let ids = appModel.selection.arcids.filter { !LANraragiID.isTankoubon($0) }.sorted()
-                    guard !ids.isEmpty else { return }
-                    tankPicker = TankPickerRoute(arcids: ids)
-                }
-                .disabled(appModel.selection.count == 0)
-                .help("Add the selected archives to a Tankoubon")
-
-                Button("Clear Selection") {
-                    appModel.selection.clear()
-                }
-                .disabled(appModel.selection.count == 0)
             }
-
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        LibrarySearchTextField(
-                            text: $queryDraft,
-                            control: searchFieldControl,
-                            onSubmit: handleSearchSubmit
-                        )
-                        .frame(height: 24)
-                        .accessibilityLabel("Search")
-                        .onChange(of: queryDraft) { _, _ in queueSuggestionRefresh() }
-                        .frame(maxWidth: .infinity)
-
-                        Button("Search") {
-                            handleSearchSubmit(searchFieldControl.currentText(fallback: queryDraft))
-                        }
-
-                        Button("Clear") {
-                            queryDraft = ""
-                            vm.query = ""
-                            refreshLibrary()
-                        }
-                        .disabled(queryDraft.isEmpty)
-                    }
-
-                    tagSuggestionList
-
-                    Text("Query tips: separate terms with commas, use `-tag` for negation, and wildcards like `artist:*mura*`.")
-                        .font(.caption)
+            .labelStyle(.iconOnly)
+            if appModel.selection.count > 0 {
+                HStack {
+                    Text("\(appModel.selection.count) selected")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .zIndex(10)
-            }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        filtersExpanded.toggle()
+                    Spacer()
+                    Button("Add to Tankoubon…") {
+                        let ids = appModel.selection.arcids.filter { !LANraragiID.isTankoubon($0) }.sorted()
+                        guard !ids.isEmpty else { return }
+                        tankPicker = TankPickerRoute(arcids: ids)
                     }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: filtersExpanded ? "chevron.down" : "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text("Filters")
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(.primary)
+                    .help("Add the selected archives to a Tankoubon")
+
+                    Button("Clear Selection") {
+                        appModel.selection.clear()
+                    }
+                }
+            }
+            if !queryDraft.isEmpty && queryDraft != vm.query {
+                tagSuggestionList
+            }
+            if filtersExpanded {
+                Toggle("Crop Covers", isOn: $cropThumbsToFill)
+                    .toggleStyle(.checkbox)
+                    .font(.callout)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 16) {
+                        Toggle("New only", isOn: $vm.newOnly)
+                        Toggle("Untagged only", isOn: $vm.untaggedOnly)
+                        Toggle("Group Tankoubons", isOn: $vm.groupTanks)
+                            .help("Show Tankoubons in results instead of their member archives (requires a server with Tankoubon support)")
                         Spacer()
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
 
-                if filtersExpanded {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 16) {
-                            Toggle("New only", isOn: $vm.newOnly)
-                            Toggle("Untagged only", isOn: $vm.untaggedOnly)
-                            Toggle("Group Tankoubons", isOn: $vm.groupTanks)
-                                .help("Show Tankoubons in results instead of their member archives (requires a server with Tankoubon support)")
-                            Spacer()
-                        }
+                    HStack(spacing: 10) {
+                        pinnedCategoryButtons
 
-                        HStack(spacing: 10) {
-                            pinnedCategoryButtons
+                        Menu {
+                            Button("All categories") { vm.categoryID = "" }
 
-                            Menu {
-                                Button("All categories") { vm.categoryID = "" }
-
-                                let unpinned = vm.categories.filter { !$0.pinned }
-                                if !unpinned.isEmpty {
-                                    Divider()
-                                }
-
-                                ForEach(unpinned, id: \.id) { c in
-                                    Button(c.name) { vm.categoryID = c.id }
-                                }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "folder")
-                                    Text(unpinnedCategoryLabel)
-                                }
-                                .font(.callout)
+                            let unpinned = vm.categories.filter { !$0.pinned }
+                            if !unpinned.isEmpty {
+                                Divider()
                             }
-                            .menuStyle(.borderlessButton)
 
-                            if vm.isLoadingCategories {
-                                ProgressView()
-                                    .scaleEffect(0.8)
+                            ForEach(unpinned, id: \.id) { c in
+                                Button(c.name) { vm.categoryID = c.id }
                             }
-                            Spacer()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "folder")
+                                Text(unpinnedCategoryLabel)
+                            }
+                            .font(.callout)
                         }
+                        .menuStyle(.borderlessButton)
 
-                        if let s = vm.categoriesStatusText {
-                            Text("Categories unavailable: \(s)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
+                        if vm.isLoadingCategories {
+                            ProgressView()
+                                .scaleEffect(0.8)
                         }
+                        Spacer()
                     }
-                    .padding(.top, 4)
-                }
-            }
 
-            DisclosureGroup(isExpanded: $requestTimingsExpanded) {
-                requestTimingDetails
-                    .padding(.top, 4)
-            } label: {
-                HStack(spacing: 8) {
-                    Text("Request timings")
-                        .font(.callout.weight(.semibold))
-                    if let latest = vm.requestTimingHistory.entries.first {
-                        Text("Latest: \(latest.operation.title) · \(LibraryRequestTimingFormatter.duration(latest.duration))")
+                    if let s = vm.categoriesStatusText {
+                        Text("Categories unavailable: \(s)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .textSelection(.enabled)
                     }
                 }
+                .padding(.top, 4)
+                MainPageCarouselsView(
+                    profile: profile,
+                    onArchiveSaved: { updated in
+                        storeListMetadata(updated, for: updated.arcid)
+                        metadataEpoch &+= 1
+                    },
+                    onArchiveDeleted: { _ in
+                        refreshLibrary()
+                    }
+                )
+                .environmentObject(appModel)
+
             }
         }
-        .padding(18)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .frame(maxWidth: .infinity, alignment: .center)
-        .debugFrameNumber(1)
     }
 
     @ViewBuilder
@@ -576,7 +561,6 @@ struct LibraryView: View {
         let minChars = 1
         let eligible = q.count >= minChars
 
-        // Always reserve space under the search field so suggestions are reliably visible.
         return GroupBox {
             if !eligible {
                 Text("Start typing to see tag suggestions.")
@@ -993,6 +977,9 @@ struct LibraryView: View {
             Button("Open in Browser") {
                 openArchiveInBrowser(arcid)
             }
+            Button(appModel.selection.contains(arcid) ? "Deselect Archive" : "Select for Batch") {
+                appModel.selection.toggle(arcid)
+            }
             Button("Edit Metadata…") {
                 editingMeta = EditorRoute(arcid: arcid)
             }
@@ -1211,6 +1198,8 @@ enum LibraryCardMetadataPresentation: Equatable {
 }
 
 private struct LibraryCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focused: Bool
     static let outerCardWidth: CGFloat = 196
     private static let outerCardHeight: CGFloat = 300
     private static let coverSize: CGSize = .init(width: 196, height: 300)
@@ -1289,7 +1278,7 @@ private struct LibraryCard: View {
                     if let secondaryLine {
                         Text(secondaryLine)
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.white)
                             .lineLimit(1)
                     }
                 }
@@ -1304,10 +1293,29 @@ private struct LibraryCard: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(.white.opacity(0.10), lineWidth: 1)
         }
+        .shadow(color: .black.opacity(hoveringCover ? 0.42 : 0.28), radius: hoveringCover ? 18 : 8, x: 0, y: hoveringCover ? 8 : 4)
+        .scaleEffect(hoveringCover && !reduceMotion ? 1.02 : 1.0)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.75), value: hoveringCover)
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onTapGesture {
+            openReaderFromCard()
+        }
+        .focusable()
+        .focused($focused)
+        .onKeyPress(.return) {
+            openReaderFromCard()
+            return .handled
+        }
+        .onKeyPress(.space) {
+            guard !LANraragiID.isTankoubon(arcid) else { return .ignored }
+            appModel.selection.toggle(arcid)
+            return .handled
+        }
+        .help(LANraragiID.isTankoubon(arcid) ? "Return to read" : "Return to read, Space to select")
         .overlay(alignment: .topLeading) {
             // Tanks aren't valid batch-operation targets, so they can't be selected.
             if !LANraragiID.isTankoubon(arcid),
-               hoveringCover || hoveringSelectionControl || appModel.selection.contains(arcid) {
+               focused || hoveringCover || hoveringSelectionControl || appModel.selection.contains(arcid) {
                 // Keep selection as a separate button so the cover's single-click open stays reliable.
                 CoverSelectionButton(
                     isSelected: appModel.selection.contains(arcid),
@@ -1317,14 +1325,6 @@ private struct LibraryCard: View {
                 .padding(16)
             }
         }
-        .shadow(color: .black.opacity(hoveringCover ? 0.42 : 0.28), radius: hoveringCover ? 18 : 8, x: 0, y: hoveringCover ? 8 : 4)
-        .scaleEffect(hoveringCover ? 1.04 : 1.0)
-        .animation(.spring(response: 0.25, dampingFraction: 0.75), value: hoveringCover)
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onTapGesture {
-            openReaderFromCard()
-        }
-        .help("Open reader")
         .task(id: "\(arcid)#\(metadataEpoch)") {
             metadataError = nil
             do {

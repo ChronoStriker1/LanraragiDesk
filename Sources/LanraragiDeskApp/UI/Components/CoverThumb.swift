@@ -346,7 +346,8 @@ struct CoverSelectionButton: View {
                 .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
         }
         .buttonStyle(.plain)
-        .help("Select for batch operations")
+        .accessibilityLabel(isSelected ? "Deselect archive" : "Select archive for batch operations")
+        .help(isSelected ? "Deselect archive" : "Select for batch operations")
         .onHover { hovering in
             isHovering = hovering
         }

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ActivityView: View {
     @EnvironmentObject private var appModel: AppModel
+    @State private var confirmingClear = false
     @State private var searchText: String = ""
     @State private var filter: Filter = .all
     @State private var copiedMessage: String?
@@ -66,11 +67,12 @@ struct ActivityView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Picker("", selection: $filter) {
+                Picker("Activity type", selection: $filter) {
                     ForEach(Filter.allCases) { f in
                         Text(f.title).tag(f)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
                 .frame(width: 260)
 
@@ -78,30 +80,41 @@ struct ActivityView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 220)
 
-                Button("Export JSON") {
-                    exportJSON()
+                Menu("Export") {
+                    Button("Export JSON") { exportJSON() }
+                    Button("Export CSV") { exportCSV() }
+                    Button("Copy Diagnostic Bundle") { copyDiagnosticBundle() }
                 }
+                .fixedSize()
                 .disabled(filteredEvents.isEmpty)
 
-                Button("Export CSV") {
-                    exportCSV()
-                }
-                .disabled(filteredEvents.isEmpty)
-
-                Button("Copy Diagnostic Bundle") {
-                    copyDiagnosticBundle()
-                }
-                .disabled(filteredEvents.isEmpty)
-
-                Button("Clear", role: .destructive) {
-                    Task {
-                        await appModel.activity.clear()
+                Button("Clear All History…") { confirmingClear = true }
+                    .disabled(appModel.activity.events.isEmpty)
+                    .confirmationDialog("Clear all activity history?", isPresented: $confirmingClear) {
+                        Button("Clear All History", role: .destructive) {
+                            Task { await appModel.activity.clear() }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This permanently removes all activity entries, including those hidden by filters.")
                     }
-                }
             }
 
             if filteredEvents.isEmpty {
-                ContentUnavailableView("No Activity Yet", systemImage: "list.bullet.rectangle", description: Text("Edits, scans, and server actions will appear here."))
+                Group {
+                    if appModel.activity.events.isEmpty {
+                        ContentUnavailableView("No Activity Yet", systemImage: "list.bullet.rectangle", description: Text("Edits, scans, and server actions will appear here."))
+                    } else {
+                        ContentUnavailableView {
+                            Label("No Matching Activity", systemImage: "magnifyingglass")
+                        } actions: {
+                            Button("Clear Filters") {
+                                searchText = ""
+                                filter = .all
+                            }
+                        }
+                    }
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.thinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))

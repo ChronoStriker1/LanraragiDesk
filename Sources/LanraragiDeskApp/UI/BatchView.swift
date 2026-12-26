@@ -27,366 +27,151 @@ struct BatchView: View {
     @State var restoredTagCheckpointUI: Bool = false
     @State var restoredPluginCheckpointUI: Bool = false
 
+    @State private var usePlugins = false
+    @State private var logExpanded = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Batch")
-                    .font(.title2)
-                    .bold()
-                Spacer()
-                Text("\(appModel.selection.count) selected")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button("Clear Selection") { appModel.selection.clear() }
-                    .disabled(appModel.selection.count == 0 || runState.running || runState.pluginRunning)
-            }
-
-            if let profile = appModel.selectedProfile {
-                FindArchivesCard(profile: profile)
-                    .environmentObject(appModel)
-            }
-
-            GroupBox("Selected archives") {
-                VStack(alignment: .leading, spacing: 8) {
-                    if selectedArcidsSorted.isEmpty {
-                        Text("No archives selected.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 6) {
-                                ForEach(selectedArcidsSorted, id: \.self) { arcid in
-                                    HStack(spacing: 8) {
-                                        Button {
-                                            appModel.selection.remove(arcid)
-                                        } label: {
-                                            Image(systemName: "minus.circle.fill")
-                                                .foregroundStyle(.red)
-                                        }
-                                        .buttonStyle(.borderless)
-                                        .disabled(runState.running || runState.pluginRunning)
-
-                                        Text(displayName(for: arcid))
-                                            .font(.caption)
-                                            .lineLimit(1)
-                                            .textSelection(.enabled)
-                                            .help(arcid)
-                                        Spacer()
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                        }
-                        .frame(maxHeight: 180)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Batch")
+                        .font(.title2)
+                        .bold()
+                    Spacer()
+                    Text("\(appModel.selection.count) selected")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("Clear Selection") { appModel.selection.clear() }
+                        .disabled(appModel.selection.count == 0 || runState.running || runState.pluginRunning)
                 }
-                .padding(8)
-            }
-            .debugFrameNumber(5)
 
-            if previewBeforeQueue {
-                GroupBox("Preview") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let previewStatus {
-                            Text(previewStatus)
+                if let profile = appModel.selectedProfile {
+                    FindArchivesCard(profile: profile)
+                        .environmentObject(appModel)
+                }
+
+                GroupBox("Selected archives") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if selectedArcidsSorted.isEmpty {
+                            Text("Select archives in Library or expand Find Archives above to get started.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                        }
-
-                        if !previewRows.isEmpty {
+                        } else {
                             ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 8) {
-                                    ForEach(previewRows) { row in
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(row.filename)
-                                                .font(.caption.weight(.semibold))
+                                LazyVStack(alignment: .leading, spacing: 6) {
+                                    ForEach(selectedArcidsSorted, id: \.self) { arcid in
+                                        HStack(spacing: 8) {
+                                            Button {
+                                                appModel.selection.remove(arcid)
+                                            } label: {
+                                                Image(systemName: "minus.circle.fill")
+                                                    .foregroundStyle(.red)
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .disabled(runState.running || runState.pluginRunning)
+
+                                            Text(displayName(for: arcid))
+                                                .font(.caption)
                                                 .lineLimit(1)
-                                            Text(row.detail)
-                                                .font(.caption2)
-                                                .foregroundStyle(row.kind == .error ? .red : .secondary)
                                                 .textSelection(.enabled)
+                                                .help(arcid)
+                                            Spacer()
                                         }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(8)
-                                        .background(Color.primary.opacity(0.06))
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .padding(.vertical, 2)
                                     }
                                 }
                             }
-                            .frame(maxHeight: 220)
+                            .frame(maxHeight: 180)
                         }
                     }
                     .padding(8)
                 }
-                .debugFrameNumber(6)
-            }
+                .debugFrameNumber(5)
 
-            GroupBox("Tag operations") {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let checkpoint = resumableTagBatch, !runState.running {
-                        HStack(spacing: 8) {
-                            Text(tagCheckpointBannerText(checkpoint))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Button("Resume Queue") {
-                                resumeTagBatchFromCheckpoint()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(runState.running || runState.pluginRunning || previewRunning)
-                            Button("Discard") {
-                                clearTagBatchCheckpoint()
-                                refreshResumableTagBatch()
-                            }
-                            .disabled(runState.running || runState.pluginRunning)
-                            Spacer()
-                        }
+                if appModel.selection.count > 0 || runState.running || runState.pluginRunning || resumableTagBatch != nil || resumablePluginBatch != nil {
+                    Picker("Operation", selection: $usePlugins) {
+                        Text("Edit tags").tag(false)
+                        Text("Run plugin").tag(true)
                     }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 380)
+                    .disabled(runState.running || runState.pluginRunning || previewRunning)
 
-                    TextField("Add tags (comma separated)", text: $addTagsText)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(runState.running || runState.pluginRunning)
-                    TextField("Remove tags (comma separated)", text: $removeTagsText)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(runState.running || runState.pluginRunning)
-
-                    HStack {
-                        Button(runState.running ? "Running…" : "Run") {
-                            run()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(runState.running || runState.pluginRunning || previewRunning || appModel.selection.count == 0 || (TagParsing.tokens(addTagsText).isEmpty && TagParsing.tokens(removeTagsText).isEmpty))
-
-                        Button(runState.batchCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
-                            requestBatchCancel()
-                        }
-                        .disabled(!runState.running || runState.batchCancelRequested)
-
-                        Button(runState.batchPauseRequested ? "Pausing…" : "Pause") {
-                            requestBatchPause()
-                        }
-                        .disabled(!runState.running || runState.batchPauseRequested)
-
-                        Spacer()
-                    }
-
-                    if let progressText = runState.progressText {
-                        Text(progressText)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                    if !usePlugins {
+                        tagOperations
+                    } else {
+                        pluginOperations
                     }
                 }
-                .padding(8)
-            }
-            .debugFrameNumber(2)
 
-            GroupBox("Plugin operations") {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let status = pluginsVM.statusText {
-                        Text(status)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                DisclosureGroup("Live log", isExpanded: $logExpanded) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            if let batchCurrentArchive = runState.batchCurrentArchive, runState.running {
+                                Text("Tag batch: \(batchCurrentArchive)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            if let pluginCurrentArchive = runState.pluginCurrentArchive, runState.pluginRunning {
+                                Text("Plugin batch: \(pluginCurrentArchive)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button("Clear") {
+                                runState.batchLiveEvents = []
+                                runState.pluginLiveEvents = []
+                                runState.liveEvents = []
+                                runState.errors = []
+                            }
+                            .disabled(runState.liveEvents.isEmpty && runState.errors.isEmpty)
+                        }
 
-                    if let checkpoint = resumablePluginBatch, !runState.pluginRunning {
-                        HStack(spacing: 8) {
-                            Text(pluginCheckpointBannerText(checkpoint))
+                        if runState.liveEvents.isEmpty && runState.errors.isEmpty {
+                            Text("No live events yet.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            if !runState.pluginPaused {
-                                Button("Resume Queue") {
-                                    resumePluginBatchFromCheckpoint()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(runState.running || runState.pluginRunning || previewRunning)
-                            }
-                            Button("Discard") {
-                                clearPluginBatchCheckpoint()
-                                refreshResumablePluginBatch()
-                            }
-                            .disabled(runState.running || runState.pluginRunning)
-                            Spacer()
-                        }
-                    }
-
-                    HStack(spacing: 10) {
-                        Picker("Plugin", selection: $selectedPluginID) {
-                            Text("Select plugin").tag(Optional<String>.none)
-                            ForEach(pluginsVM.plugins, id: \.id) { p in
-                                Text(p.title).tag(Optional(p.id))
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .disabled(pluginsVM.plugins.isEmpty || runState.running || runState.pluginRunning)
-
-                        Button("Refresh Plugins") {
-                            Task { await loadPlugins() }
-                        }
-                        .disabled(runState.running || runState.pluginRunning)
-                    }
-
-                    if let plugin = selectedPlugin {
-                        if let d = plugin.description, !d.isEmpty {
-                            Text(d)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        if !plugin.parameters.isEmpty {
-                            DisclosureGroup(isExpanded: $showPluginSettings) {
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        ForEach(plugin.parameters) { param in
-                                            pluginOptionRow(param, nameFont: .caption.weight(.semibold))
-                                        }
+                        } else {
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 4) {
+                                    ForEach(runState.liveEvents, id: \.self) { event in
+                                        Text(event)
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(.secondary)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    ForEach(runState.errors, id: \.self) { e in
+                                        Text("[ERROR] \(e)")
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(.red)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                 }
-                                .frame(minHeight: 66, maxHeight: 150)
-                                .padding(.top, 4)
-                            } label: {
-                                Text("Plugin settings")
-                                    .font(.caption.weight(.semibold))
+                                .padding(.trailing, 4)
                             }
                         }
                     }
-
-                    TextField(selectedPlugin?.oneshotArg ?? "Plugin URL/arg (optional)", text: $pluginArgText)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(runState.running || runState.pluginRunning)
-
-                    HStack {
-                        Picker("Save mode", selection: $pluginApplyMode) {
-                            ForEach(PluginApplyMode.allCases, id: \.self) { mode in
-                                Text(mode.label).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .disabled(runState.running || runState.pluginRunning || previewRunning)
-
-                        Toggle("Preview Before Queue", isOn: $previewBeforeQueue)
-                            .toggleStyle(.checkbox)
-                            .font(.caption)
-                            .disabled(runState.running || runState.pluginRunning || previewRunning)
-
-                        HStack(spacing: 8) {
-                            Text("Delay (sec)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            TextField("4", text: $pluginDelayText)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 90)
-                                .disabled(runState.running || runState.pluginRunning)
-                            Text("between runs")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        let primaryAction = PluginBatchPrimaryAction.select(pluginPaused: runState.pluginPaused)
-                        Button(primaryAction.title(pluginRunning: runState.pluginRunning)) {
-                            switch primaryAction {
-                            case .queue:
-                                runPluginBatch()
-                            case .resume:
-                                resumePluginBatchFromCheckpoint()
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(
-                            runState.running || runState.pluginRunning || previewRunning
-                                || (primaryAction == .queue && (selectedPluginID == nil || appModel.selection.count == 0))
-                                || (primaryAction == .resume && resumablePluginBatch == nil)
-                        )
-
-                        Button(runState.pluginCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
-                            requestPluginCancel()
-                        }
-                        .disabled(!runState.pluginRunning || runState.pluginCancelRequested)
-
-                        Button(runState.pluginPauseRequested ? "Pausing…" : "Pause") {
-                            requestPluginPause()
-                        }
-                        .disabled(!runState.pluginRunning || runState.pluginPauseRequested)
-
-                        Spacer()
-                    }
-
-                    if runState.pluginPaused {
-                        Text(PluginBatchDelayPresentation.resumeText(delayText: pluginDelayText))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if let pluginRunStatus = runState.pluginRunStatus {
-                        Text(pluginRunStatus)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .padding(8)
+                .debugFrameNumber(3)
             }
-            .debugFrameNumber(4)
-
-            GroupBox("Live log") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        if let batchCurrentArchive = runState.batchCurrentArchive, runState.running {
-                            Text("Tag batch: \(batchCurrentArchive)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        if let pluginCurrentArchive = runState.pluginCurrentArchive, runState.pluginRunning {
-                            Text("Plugin batch: \(pluginCurrentArchive)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Button("Clear") {
-                            runState.batchLiveEvents = []
-                            runState.pluginLiveEvents = []
-                            runState.liveEvents = []
-                            runState.errors = []
-                        }
-                        .disabled(runState.liveEvents.isEmpty && runState.errors.isEmpty)
-                    }
-
-                    if runState.liveEvents.isEmpty && runState.errors.isEmpty {
-                        Text("No live events yet.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 4) {
-                                ForEach(runState.liveEvents, id: \.self) { event in
-                                    Text(event)
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                ForEach(runState.errors, id: \.self) { e in
-                                    Text("[ERROR] \(e)")
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(.red)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
-                            .padding(.trailing, 4)
-                        }
-                    }
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            .debugFrameNumber(3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(18)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .debugFrameNumber(1)
+        .onChange(of: runState.pluginRunning, initial: true) { _, running in
+            if running { usePlugins = true }
+        }
+        .onChange(of: resumablePluginBatch != nil, initial: true) { _, available in
+            if available && !runState.running { usePlugins = true }
+        }
+        .onChange(of: runState.errors.count) { old, new in
+            if new > old { logExpanded = true }
+        }
         .onDisappear {
             selectedNamesTask?.cancel()
             invalidatePreview()
@@ -419,6 +204,257 @@ struct BatchView: View {
             }
         }
     }
+    private var tagOperations: some View {
+        GroupBox("Tag operations") {
+            VStack(alignment: .leading, spacing: 12) {
+                if let checkpoint = resumableTagBatch, !runState.running {
+                    HStack(spacing: 8) {
+                        Text(tagCheckpointBannerText(checkpoint))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Resume Queue") {
+                            resumeTagBatchFromCheckpoint()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(runState.running || runState.pluginRunning || previewRunning)
+                        Button("Discard") {
+                            clearTagBatchCheckpoint()
+                            refreshResumableTagBatch()
+                        }
+                        .disabled(runState.running || runState.pluginRunning)
+                        Spacer()
+                    }
+                }
+
+                TextField("Add tags (comma separated)", text: $addTagsText)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(runState.running || runState.pluginRunning)
+                TextField("Remove tags (comma separated)", text: $removeTagsText)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(runState.running || runState.pluginRunning)
+
+                HStack {
+                    Button(runState.running ? "Running…" : "Run") {
+                        run()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(runState.running || runState.pluginRunning || previewRunning || appModel.selection.count == 0 || (TagParsing.tokens(addTagsText).isEmpty && TagParsing.tokens(removeTagsText).isEmpty))
+
+                    Button(runState.batchCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
+                        requestBatchCancel()
+                    }
+                    .disabled(!runState.running || runState.batchCancelRequested)
+
+                    Button(runState.batchPauseRequested ? "Pausing…" : "Pause") {
+                        requestBatchPause()
+                    }
+                    .disabled(!runState.running || runState.batchPauseRequested)
+
+                    Spacer()
+                }
+
+                if let progressText = runState.progressText {
+                    Text(progressText)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(8)
+        }
+        .debugFrameNumber(2)
+    }
+
+    @ViewBuilder
+    private var pluginOperations: some View {
+        GroupBox("Plugin operations") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let status = pluginsVM.statusText {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if let checkpoint = resumablePluginBatch, !runState.pluginRunning {
+                    HStack(spacing: 8) {
+                        Text(pluginCheckpointBannerText(checkpoint))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if !runState.pluginPaused {
+                            Button("Resume Queue") {
+                                resumePluginBatchFromCheckpoint()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(runState.running || runState.pluginRunning || previewRunning)
+                        }
+                        Button("Discard") {
+                            clearPluginBatchCheckpoint()
+                            refreshResumablePluginBatch()
+                        }
+                        .disabled(runState.running || runState.pluginRunning)
+                        Spacer()
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Picker("Plugin", selection: $selectedPluginID) {
+                        Text("Select plugin").tag(Optional<String>.none)
+                        ForEach(pluginsVM.plugins, id: \.id) { p in
+                            Text(p.title).tag(Optional(p.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(pluginsVM.plugins.isEmpty || runState.running || runState.pluginRunning)
+
+                    Button("Refresh Plugins") {
+                        Task { await loadPlugins() }
+                    }
+                    .disabled(runState.running || runState.pluginRunning)
+                }
+
+                if let plugin = selectedPlugin {
+                    if let d = plugin.description, !d.isEmpty {
+                        Text(Self.pluginHelp(d))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if !plugin.parameters.isEmpty {
+                        DisclosureGroup(isExpanded: $showPluginSettings) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(plugin.parameters) { param in
+                                        pluginOptionRow(param, nameFont: .caption.weight(.semibold))
+                                    }
+                                }
+                            }
+                            .frame(minHeight: 66, maxHeight: 150)
+                            .padding(.top, 4)
+                        } label: {
+                            Text("Plugin settings")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                }
+
+                TextField(selectedPlugin?.oneshotArg.map { Self.pluginHelp($0).replacingOccurrences(of: "\n", with: " ") } ?? "Plugin URL/arg (optional)", text: $pluginArgText)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(runState.running || runState.pluginRunning)
+
+                HStack {
+                    Picker("Save mode", selection: $pluginApplyMode) {
+                        ForEach(PluginApplyMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .disabled(runState.running || runState.pluginRunning || previewRunning)
+
+                    Toggle("Preview Before Queue", isOn: $previewBeforeQueue)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .disabled(runState.running || runState.pluginRunning || previewRunning)
+
+                    HStack(spacing: 8) {
+                        Text("Delay (sec)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("4", text: $pluginDelayText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .disabled(runState.running || runState.pluginRunning)
+                        Text("between runs")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    let primaryAction = PluginBatchPrimaryAction.select(pluginPaused: runState.pluginPaused)
+                    Button(primaryAction.title(pluginRunning: runState.pluginRunning)) {
+                        switch primaryAction {
+                        case .queue:
+                            runPluginBatch()
+                        case .resume:
+                            resumePluginBatchFromCheckpoint()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(
+                        runState.running || runState.pluginRunning || previewRunning
+                            || (primaryAction == .queue && (selectedPluginID == nil || appModel.selection.count == 0))
+                            || (primaryAction == .resume && resumablePluginBatch == nil)
+                    )
+
+                    Button(runState.pluginCancelRequested ? "Stopping…" : "Cancel", role: .destructive) {
+                        requestPluginCancel()
+                    }
+                    .disabled(!runState.pluginRunning || runState.pluginCancelRequested)
+
+                    Button(runState.pluginPauseRequested ? "Pausing…" : "Pause") {
+                        requestPluginPause()
+                    }
+                    .disabled(!runState.pluginRunning || runState.pluginPauseRequested)
+
+                    Spacer()
+                }
+
+                if runState.pluginPaused {
+                    Text(PluginBatchDelayPresentation.resumeText(delayText: pluginDelayText))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if let pluginRunStatus = runState.pluginRunStatus {
+                    Text(pluginRunStatus)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(8)
+        }
+        .debugFrameNumber(4)
+
+        if previewBeforeQueue && (previewStatus != nil || !previewRows.isEmpty) {
+            GroupBox("Preview") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let previewStatus {
+                        Text(previewStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if !previewRows.isEmpty {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(previewRows) { row in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(row.filename)
+                                            .font(.caption.weight(.semibold))
+                                            .lineLimit(1)
+                                        Text(row.detail)
+                                            .font(.caption2)
+                                            .foregroundStyle(row.kind == .error ? .red : .secondary)
+                                            .textSelection(.enabled)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(8)
+                                    .background(Color.primary.opacity(0.06))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 220)
+                    }
+                }
+                .padding(8)
+            }
+            .debugFrameNumber(6)
+        }
+    }
+
+    nonisolated static func pluginHelp(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\s*<br\s*/?>\s*"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+    }
+
     var selectedArcidsSorted: [String] {
         Array(appModel.selection.arcids).sorted()
     }
@@ -787,7 +823,7 @@ func pluginOptionRow(_ param: PluginInfo.Parameter, nameFont: Font) -> some View
         }
 
         if let desc = param.description, !desc.isEmpty {
-            Text(desc)
+            Text(BatchView.pluginHelp(desc))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

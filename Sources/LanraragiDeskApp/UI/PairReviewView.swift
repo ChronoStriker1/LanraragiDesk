@@ -168,7 +168,7 @@ struct PairReviewView: View {
 
                 TextField("Search ID…", text: $query)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 240)
+                    .frame(minWidth: 110, idealWidth: 200, maxWidth: 240)
 
                 Button {
                     showMatchLegend.toggle()
@@ -176,15 +176,14 @@ struct PairReviewView: View {
                     Image(systemName: "questionmark.circle")
                 }
                 .buttonStyle(.borderless)
+                .accessibilityLabel("Explain match indicators")
                 .help("Explain match indicators")
                 .popover(isPresented: $showMatchLegend, arrowEdge: .bottom) {
                     MatchLegendPopover()
                 }
             }
         }
-        .padding(14)
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 8)
         .debugFrameNumber(1)
     }
 
@@ -428,6 +427,7 @@ private struct PairRowView: View {
 }
 
 private struct PairCompareView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let profile: Profile
     let pair: DuplicateScanResult.Pair
     let thumbnails: ThumbnailLoader
@@ -474,7 +474,7 @@ private struct PairCompareView: View {
 
                 topBar(topHeight: topHeight)
                     .frame(height: topHeight, alignment: .top)
-                    .animation(.snappy(duration: 0.2), value: isDetailsCollapsed)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: isDetailsCollapsed)
 
                 SyncedPagesGridView(
                     profile: profile,
@@ -629,7 +629,7 @@ private struct PairCompareView: View {
                     .transition(side == .left ? .move(edge: .leading) : .move(edge: .trailing))
             }
         }
-        .animation(.snappy(duration: 0.2), value: activeInlineEditorSide != nil)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: activeInlineEditorSide != nil)
     }
 
     private func markNotMatchAndAdvance() {
@@ -658,7 +658,7 @@ private struct PairCompareView: View {
             onSaved: { updated in
                 if updated.arcid == pair.arcidA { metaA = updated }
                 if updated.arcid == pair.arcidB { metaB = updated }
-                withAnimation(.snappy(duration: 0.18)) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
                     activeInlineEditorSide = nil
                 }
             },
@@ -669,7 +669,7 @@ private struct PairCompareView: View {
                 goNext(deletingArcid)
             },
             onCancel: {
-                withAnimation(.snappy(duration: 0.18)) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
                     activeInlineEditorSide = nil
                 }
             },

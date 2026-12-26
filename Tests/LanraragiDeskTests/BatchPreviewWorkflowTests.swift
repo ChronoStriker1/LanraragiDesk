@@ -4,6 +4,12 @@ import XCTest
 @testable import LanraragiDesk
 
 final class BatchPreviewWorkflowTests: XCTestCase {
+    func testPluginHelpNormalizesServerLineBreaks() {
+        XCTAssertEqual(BatchView.pluginHelp("Adds a timestamp to your archive. <br> This plugin follows the server settings."), "Adds a timestamp to your archive.\nThis plugin follows the server settings.")
+        XCTAssertEqual(BatchView.pluginHelp("true <BR />false<br/>default"), "true\nfalse\ndefault")
+        XCTAssertEqual(BatchView.pluginHelp("1 < 3 and 5 > 4"), "1 < 3 and 5 > 4")
+    }
+
     private enum TestError: Error {
         case workflowDidNotStart
     }

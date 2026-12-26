@@ -3,6 +3,7 @@ import SwiftUI
 struct ConnectionHeaderCard: View {
     @EnvironmentObject private var appModel: AppModel
 
+    @State private var editingConnection = false
     let profile: Profile
 
     var body: some View {
@@ -10,7 +11,7 @@ struct ConnectionHeaderCard: View {
             Image("AppHero")
                 .resizable()
                 .scaledToFill()
-                .frame(width: 128, height: 128)
+                .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -19,7 +20,7 @@ struct ConnectionHeaderCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("LanraragiDesk")
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .font(.title2.bold())
                 Text(profile.baseURL.absoluteString)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -35,8 +36,12 @@ struct ConnectionHeaderCard: View {
                     .disabled(appModel.connectionStatus == .testing)
 
                     Button("Connection…") {
-                        appModel.profileEditorMode = .edit(profile)
+                        editingConnection = true
                     }
+                }
+
+                .sheet(isPresented: $editingConnection) {
+                    ProfileEditorView(mode: .edit(profile))
                 }
 
                 ConnectionStatusPill(status: appModel.connectionStatus)

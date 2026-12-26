@@ -221,6 +221,7 @@ private struct MainPageCarouselSection: View {
 }
 
 private struct MainPageCarouselCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.openWindow) private var openWindow
 
@@ -312,8 +313,8 @@ private struct MainPageCarouselCard: View {
                     .strokeBorder(.white.opacity(0.10), lineWidth: 1)
             }
             .shadow(color: .black.opacity(hoveringCover ? 0.36 : 0.24), radius: hoveringCover ? 12 : 6, x: 0, y: hoveringCover ? 6 : 3)
-            .scaleEffect(hoveringCover ? 1.03 : 1.0)
-            .animation(.spring(response: 0.25, dampingFraction: 0.78), value: hoveringCover)
+            .scaleEffect(hoveringCover && !reduceMotion ? 1.02 : 1.0)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.78), value: hoveringCover)
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .onTapGesture {
                 openReader()

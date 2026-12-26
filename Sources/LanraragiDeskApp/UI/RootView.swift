@@ -10,33 +10,19 @@ struct RootView: View {
     @State private var advancedExpanded: Bool = false
     @State private var section: Section = .library
     @State private var activatedSections: Set<Section> = [.library]
-    @State private var sidebarVisible: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("sidebar.showStatistics") private var showStatisticsPage: Bool = false
 
     enum Section: Hashable {
         case library
         case statistics
         case duplicates
-        case settings
         case activity
         case batch
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(nsColor: .windowBackgroundColor),
-                    Color(nsColor: .windowBackgroundColor).opacity(0.85),
-                    Color(nsColor: .controlBackgroundColor).opacity(0.8),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-
-            content
-        }
+        content
         .onAppear {
             appModel.selectFirstIfNeeded()
             if appModel.selectedProfile == nil {
@@ -65,38 +51,39 @@ struct RootView: View {
                 section = .duplicates
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        sidebarVisible.toggle()
-                    }
-                } label: {
-                    Image(systemName: sidebarVisible ? "sidebar.left" : "sidebar.right")
-                }
-                .buttonStyle(.plain)
-                .help(sidebarVisible ? "Hide Sidebar" : "Show Sidebar")
-                .accessibilityLabel(sidebarVisible ? Text("Hide Sidebar") : Text("Show Sidebar"))
-            }
-        }
     }
 
     @ViewBuilder
     private var content: some View {
         if let profile = appModel.selectedProfile {
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    if sidebarVisible {
-                        sidebar
-                            .frame(width: 240)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+            NavigationSplitView {
+                List(selection: Binding<Section?>(get: { section }, set: { if let value = $0 { section = value } })) {
+                    SwiftUI.Section("Browse") {
+                        Label("Library", systemImage: "books.vertical").tag(Section.library)
+                        if showStatisticsPage {
+                            Label("Statistics", systemImage: "chart.bar.xaxis").tag(Section.statistics)
+                        }
                     }
-                    detail(profile: profile)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    SwiftUI.Section("Tools") {
+                        Label("Duplicates", systemImage: "doc.on.doc").tag(Section.duplicates)
+                        Label("Activity", systemImage: "list.bullet.rectangle").tag(Section.activity)
+                        Label("Batch", systemImage: "square.stack.3d.forward.dottedline").tag(Section.batch)
+                    }
                 }
+                .listStyle(.sidebar)
+                .navigationSplitViewColumnWidth(min: 150, ideal: 190, max: 300)
+                .safeAreaInset(edge: .bottom) {
+                    SettingsLink {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+            } detail: {
+                detail(profile: profile)
             }
             .frame(minWidth: 980, minHeight: 640)
-            .animation(.easeInOut(duration: 0.18), value: sidebarVisible)
         } else {
             ContentUnavailableView(
                 "Connect To LANraragi",
@@ -109,73 +96,9 @@ struct RootView: View {
         }
     }
 
-    private var sidebar: some View {
-        ZStack {
-            // Finder-like frosted background that respects system reduced-transparency settings.
-            SidebarVibrancy()
-                .ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    sidebarSectionHeader("Browse", topPadding: 0)
-                    sidebarButton(title: "Library", systemImage: "books.vertical", section: .library)
-                    if showStatisticsPage {
-                        sidebarButton(title: "Statistics", systemImage: "chart.bar.xaxis", section: .statistics)
-                    }
-
-                    sidebarSectionHeader("Tools")
-                    sidebarButton(title: "Duplicates", systemImage: "doc.on.doc", section: .duplicates)
-                    sidebarButton(title: "Activity", systemImage: "list.bullet.rectangle", section: .activity)
-                    sidebarButton(title: "Batch", systemImage: "square.stack.3d.forward.dottedline", section: .batch)
-
-                    sidebarSectionHeader("App")
-                    sidebarButton(title: "Settings", systemImage: "gearshape", section: .settings)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 12)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Sections"))
-    }
-
-    private func sidebarSectionHeader(_ title: String, topPadding: CGFloat = 14) -> some View {
-        Text(title)
-            .font(.caption2.weight(.semibold))
-            .textCase(.uppercase)
-            .kerning(0.6)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.top, topPadding)
-            .padding(.bottom, 4)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func sidebarButton(title: String, systemImage: String, section target: Section) -> some View {
-        let isSelected = section == target
-        return Button {
-            section = target
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .medium))
-                    .frame(width: 18)
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                Text(title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.85))
-                Spacer(minLength: 0)
-            }
-        }
-        .buttonStyle(SidebarNavButtonStyle(isSelected: isSelected))
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
     private func detail(profile: Profile) -> some View {
         ZStack {
-            LibraryView(profile: profile)
+            LibraryView(profile: profile, isActive: section == .library)
                 .opacity(section == .library ? 1 : 0)
                 .allowsHitTesting(section == .library)
                 .accessibilityHidden(section != .library)
@@ -204,13 +127,9 @@ struct RootView: View {
                     .accessibilityHidden(section != .batch)
             }
 
-            SettingsView()
-                .opacity(section == .settings ? 1 : 0)
-                .allowsHitTesting(section == .settings)
-                .accessibilityHidden(section != .settings)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(24)
+        .padding(12)
         .clipped()
     }
 
@@ -295,7 +214,7 @@ struct RootView: View {
                 Spacer(minLength: 12)
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.16)) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
                         advancedExpanded.toggle()
                     }
                 } label: {
@@ -455,19 +374,5 @@ struct RootView: View {
         } message: {
             Text("This removes all saved exclusions. Those pairs can appear in future duplicate scans again.")
         }
-    }
-}
-
-private struct SidebarVibrancy: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .sidebar
-        v.blendingMode = .withinWindow
-        v.state = .followsWindowActiveState
-        return v
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        // No-op; system handles reduced transparency automatically.
     }
 }
